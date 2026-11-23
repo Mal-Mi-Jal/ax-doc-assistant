@@ -1,0 +1,75 @@
+# CLAUDE.md — 사내 문서 AI 어시스턴트 (포트폴리오 E2E 프로젝트)
+
+이 폴더에서 시작한 세션은 이 파일부터 읽는다. 사용자 응대 규칙(한국어, 초보자 눈높이, Java/Spring 비유,
+유료 API는 먼저 묻기, 비밀 값 저장·출력 금지)은 상위 `D:\Claude\CLAUDE.md`를 따른다.
+
+**설계 문서: `docs/plan.md`** — 무엇을·왜·어떻게. 결정이 바뀌면 plan.md를 먼저 고치고 여기 진행 기록에 남긴다.
+
+**Orca로 Claude Code + Gemini CLI를 같이 돌릴 때: `docs/orca-run.md`** — 역할, 파일 소유, 데이터 형식, 붙여 넣을 프롬프트. Gemini는 `GEMINI.md`에서 이 파일들로 들어온다.
+
+## 0. 기한 (가장 중요)
+
+- **최대 2주: 2026-11-21 ~ 2026-12-04.** 날짜를 지키고 범위를 줄인다 (줄일 순서는 plan.md 8장).
+- 이 기간에도 지원은 계속한다. 프로젝트 때문에 지원을 미루지 않는다 (사용자가 "다 만들고 내려다 늦은" 경험을 스스로 말함).
+- 매일 끝날 때 아래 진행 기록에 "된 것 / 안 된 것 / 다음"을 남긴다.
+
+## 1. 한 줄
+
+가상 회사 문서를 근거로, **직원이 볼 권한이 있는 문서만** 찾아 **출처를 달아** 답하고, 문서에 없으면 모른다고 하는 사내 AI 어시스턴트.
+검색 재현율·근거 일치율·권한 유출(0)·지연·비용을 숫자로 보여 준다.
+
+## 2. 절대 원칙
+
+1. **권한은 DB 쿼리가 지킨다.** LLM에는 볼 수 있는 조각만 넘긴다. 프롬프트로 권한을 부탁하지 않는다.
+2. **캐시 키에 권한 범위를 넣는다.** 문서가 바뀌면 관련 캐시를 지운다.
+3. **출처는 코드가 검사한다.** 넘긴 번호인지, 숫자가 조각에 있는지. 걸리면 답을 버린다.
+4. **평가셋을 코드보다 먼저.** 튜닝용과 확인용을 나누고, 확인용은 마지막에 한 번만 돌린다.
+5. **가상 데이터만.** 실제 회사 문서·개인정보·실존 회사 이름을 쓰지 않는다 (가상 회사 "모아상회"는 가칭).
+6. 유료 LLM 호출은 사용자 허락 후, 호출 수 상한을 코드에 둔다. 키는 환경 변수로만, 커밋·출력 금지.
+7. 저장소: 로컬 git, 커밋 작성자는 noreply `207973782+Mal-Mi-Jal@users.noreply.github.com`. GitHub에 올리기·공개는 사용자에게 먼저 묻는다.
+
+## 2-1. 새 기술은 쓸 때마다 짧게 설명하기 (사용자 요청, 2026-11-20)
+
+이 프로젝트에는 사용자가 **처음 써 보는 것**이 많다: Docker·Docker Compose, Redis, PostgreSQL pgvector, Spring AI, Flyway, Testcontainers, React, TypeScript, Vite (+ Ollama 텍스트 모델).
+그중 하나를 **처음 코드에 넣는 순간** 아래 순서로 짧게 설명하고 나서 쓴다. 길게 강의하지 말고 5~10줄 + 예시 하나.
+
+1. **이게 뭔지 한 줄** + 이미 아는 것에 비유 (예: Redis = 서버들이 같이 쓰는 아주 빠른 `HashMap`, Flyway = DB용 Git 커밋 기록, Docker Compose = 여러 프로그램 실행 순서를 적은 `build.gradle` 같은 설정 파일, TypeScript = 타입을 붙인 JavaScript = Java처럼 컴파일 때 타입 오류를 잡음)
+2. **이 프로젝트에서 왜 쓰는지** (plan.md 5장과 연결)
+3. **기본 문법·명령 3~5개** — 지금 쓰는 것만 (예: Redis `SET key value EX 60`, `GET`, `INCR`, `EXPIRE` / Docker `docker compose up -d`, `docker compose ps`, `docker compose logs`, `docker compose down`)
+4. **실제 코드에서 어디에 어떻게 쓰였는지** 해당 줄을 가리키며 설명
+5. **흔한 실수 하나** (예: Redis 키에 만료 시간을 안 넣어서 계속 쌓임, 캐시 키에 권한 범위를 빼서 남의 답이 나감)
+
+설명한 내용은 **`docs/learn-notes.md`에 기술별로 짧게 쌓아 둔다** (나중에 면접 전에 다시 볼 노트). 사용자가 직접 명령을 쳐야 할 때는 어느 터미널·어느 폴더·정확한 명령·예상 출력까지 단계별로 쓴다.
+
+## 3. 이 PC 환경 (2026-11-20 확인)
+
+- Java 21 (21.0.7), Node 22.20.0, Windows, GPU RTX 3060 Ti 8GB
+- Ollama 모델: `bge-m3` (임베딩, 1.2GB), `qwen2.5vl:7b` (비전, 6.0GB). 텍스트 전용 모델은 없음
+- **Docker Desktop 설치 완료 (2026-11-20, 4.99.0, WSL 2, per-user)**. `wsl --install` 후 재부팅해서 설치함. 쓰기 전에 **Docker Desktop을 먼저 켜야** 함 (안 켜면 `failed to connect to the docker API ... docker_engine` 오류)
+- Ollama를 쓴 뒤에는 `ollama stop <모델>` (2026-10-30 GPU 드라이버 멈춤 이력). 브라우저 탭·스크린샷은 최소로
+- 미리보기 서버를 띄웠으면 끝날 때 끄고 탭도 닫는다 (코드 법정 BGM이 계속 들렸던 일, 2026-11-20)
+
+## 4. 정한 것 (2026-11-20, 사용자)
+
+1. 답변 LLM: **로컬 Ollama 텍스트 모델 + Claude Haiku, 설정으로 바꾸기**. 텍스트 모델 다운로드(약 4~5GB)는 받기 전에 모델 이름·용량을 말하고 확인. Haiku 호출은 매번 허락 + 상한
+2. **Docker Desktop 설치** — 2026-11-20 완료, `docker run hello-world` 동작 확인 (사용자)
+3. 공개 배포 대신 **데모 영상 + Docker Compose**
+4. **2026-11-21 시작**, 12-04까지
+
+## 5. 폴더 계획
+
+```
+docs/plan.md          설계 문서 (무엇·왜·어떻게)
+data/docs/            가상 회사 문서 (md), 각 문서 위에 권한 메타데이터
+eval/                 평가셋 (튜닝용 / 확인용), 평가 결과
+backend/              Spring Boot
+frontend/             React + TypeScript (Vite)
+docker-compose.yml    Postgres(pgvector) + Redis (+ 앱)
+```
+
+## 6. 진행 기록
+
+| 날짜 | 된 것 | 안 된 것 | 다음 |
+|---|---|---|---|
+| 2026-11-20 | 폴더, 설계 문서(`docs/plan.md`), 이 파일. 공고 비교로 빈 곳 정리 (React·TS, AX RAG, Redis, 배포·운영) | 코드 없음 | 4장 결정 받음. 1일차(11-21): 가상 문서 + 평가셋 먼저 (Docker 필요 없음). 사용자는 Docker Desktop 설치 |
+| 2026-11-23 | 11-21·22는 지원으로 시작 못 함. Orca로 Claude Code + Gemini CLI 병행하기로 → `docs/orca-run.md`, `GEMINI.md`, git 저장소(main) 생성 | 문서·평가셋 아직 없음. Gemini CLI·Orca 설치 전 | Orca에서 1일차 단계 A부터 (orca-run.md 6장 프롬프트) |
