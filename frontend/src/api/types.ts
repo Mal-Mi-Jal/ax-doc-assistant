@@ -5,8 +5,16 @@ export type ApiErrorCode =
   | 'INVALID_CREDENTIALS'
   | 'TOKEN_EXPIRED'
   | 'INVALID_TOKEN'
+  | 'NOT_FOUND'
   | 'RATE_LIMITED'
   | 'INTERNAL'
+
+export class NetworkError extends Error {
+  constructor(message = '서버에 연결할 수 없어요.') {
+    super(message)
+    this.name = 'NetworkError'
+  }
+}
 
 export interface ApiErrorBody {
   code: ApiErrorCode
@@ -97,6 +105,7 @@ export interface AskResponse {
 export interface ApiClient {
   login(request: LoginRequest): Promise<LoginResponse>
   refresh(request: RefreshRequest): Promise<RefreshResponse>
+  logout(refreshToken: string, accessToken: string | null): Promise<void>
   me(accessToken: string): Promise<User>
   ask(request: AskRequest, accessToken: string): Promise<AskResponse>
 }

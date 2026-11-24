@@ -1,5 +1,6 @@
 import {
   ApiError,
+  NetworkError,
   type ApiClient,
   type ApiErrorCode,
   type ApiErrorResponse,
@@ -17,6 +18,7 @@ const VALID_ERROR_CODES: ReadonlySet<string> = new Set<ApiErrorCode>([
   'INVALID_CREDENTIALS',
   'TOKEN_EXPIRED',
   'INVALID_TOKEN',
+  'NOT_FOUND',
   'RATE_LIMITED',
   'INTERNAL',
 ])
@@ -32,14 +34,14 @@ export class HttpApiClient implements ApiClient {
     this.baseUrl = baseUrl.replace(/\/+$/, '')
   }
 
-  private async requestJson<T>(
+  private async sendRequest(
     path: string,
     options: {
       method: 'GET' | 'POST'
       body?: unknown
-      accessToken?: string
+      accessToken?: string | null
     },
-  ): Promise<T> {
+  ): Promise<Response> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
     }
@@ -50,17 +52,18 @@ export class HttpApiClient implements ApiClient {
       headers.Authorization = `Bearer ${options.accessToken}`
     }
 
-    let response: Response
     try {
-      response = await fetch(`${this.baseUrl}${path}`, {
+      return await fetch(`${this.baseUrl}${path}`, {
         method: options.method,
         headers,
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       })
     } catch {
-      throw new ApiError(500, 'INTERNAL', '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.')
+      throw new NetworkError('서버에 연결할 수 없어요.')
     }
+  }
 
+  private async throwResponseError(response: Response): Promise<never> {
     let payload: unknown = null
     try {
       payload = await response.json()
@@ -68,28 +71,41 @@ export class HttpApiClient implements ApiClient {
       payload = null
     }
 
-    if (!response.ok) {
-      const errorObj = (payload as ApiErrorResponse | null)?.error
-      const code: ApiErrorCode = isApiErrorCode(errorObj?.code)
-        ? errorObj.code
-        : response.status === 400
-          ? 'BAD_REQUEST'
-          : response.status === 401
-            ? 'INVALID_TOKEN'
+    const errorObj = (payload as ApiErrorResponse | null)?.error
+    const code: ApiErrorCode = isApiErrorCode(errorObj?.code)
+      ? errorObj.code
+      : response.status === 400
+        ? 'BAD_REQUEST'
+        : response.status === 401
+          ? 'INVALID_TOKEN'
+          : response.status === 404
+            ? 'NOT_FOUND'
             : response.status === 429
               ? 'RATE_LIMITED'
               : 'INTERNAL'
-      const message =
-        typeof errorObj?.message === 'string' && errorObj.message.length > 0
-          ? errorObj.message
-          : '잠시 후 다시 시도해 주세요.'
-      const retryAfterSeconds =
-        typeof errorObj?.retryAfterSeconds === 'number' ? errorObj.retryAfterSeconds : undefined
+    const message =
+      typeof errorObj?.message === 'string' && errorObj.message.length > 0
+        ? errorObj.message
+        : '잠시 후 다시 시도해 주세요.'
+    const retryAfterSeconds =
+      typeof errorObj?.retryAfterSeconds === 'number' ? errorObj.retryAfterSeconds : undefined
 
-      throw new ApiError(response.status, code, message, retryAfterSeconds)
+    throw new ApiError(response.status, code, message, retryAfterSeconds)
+  }
+
+  private async requestJson<T>(
+    path: string,
+    options: {
+      method: 'GET' | 'POST'
+      body?: unknown
+      accessToken?: string | null
+    },
+  ): Promise<T> {
+    const response = await this.sendRequest(path, options)
+    if (!response.ok) {
+      await this.throwResponseError(response)
     }
-
-    return payload as T
+    return (await response.json()) as T
   }
 
   login(request: LoginRequest): Promise<LoginResponse> {
@@ -104,6 +120,17 @@ export class HttpApiClient implements ApiClient {
       method: 'POST',
       body: request,
     })
+  }
+
+  async logout(refreshToken: string, accessToken: string | null): Promise<void> {
+    const response = await this.sendRequest('/api/auth/logout', {
+      method: 'POST',
+      body: { refreshToken },
+      accessToken,
+    })
+    if (!response.ok && response.status !== 204) {
+      await this.throwResponseError(response)
+    }
   }
 
   me(accessToken: string): Promise<User> {

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { IS_MOCK_MODE, login } from '../api/client'
 import { DEMO_USERS } from '../api/mockClient'
-import { ApiError, type User } from '../api/types'
+import { ApiError, NetworkError, type User } from '../api/types'
 
 interface LoginPageProps {
   onLoginSuccess: (user: User) => void
@@ -25,7 +25,9 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
       const user = await login(employeeId, password)
       onLoginSuccess(user)
     } catch (error) {
-      if (error instanceof ApiError) {
+      if (error instanceof NetworkError) {
+        setErrorMessage(error.message)
+      } else if (error instanceof ApiError) {
         if (error.code === 'INTERNAL') {
           setErrorMessage('잠시 후 다시 시도해 주세요.')
         } else {

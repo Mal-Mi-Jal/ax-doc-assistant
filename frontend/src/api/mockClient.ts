@@ -201,6 +201,11 @@ export class MockApiClient implements ApiClient {
     }
   }
 
+  async logout(_refreshToken: string, _accessToken: string | null): Promise<void> {
+    await sleep(150)
+    // api.md 2-1: mock은 항상 204(본문 없음)와 동일하게 성공 반환
+  }
+
   async me(accessToken: string): Promise<User> {
     await sleep(200)
     return assertAccessToken(accessToken, false)
