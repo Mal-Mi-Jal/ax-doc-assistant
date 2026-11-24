@@ -6,6 +6,7 @@ import {
   type ApiErrorResponse,
   type AskRequest,
   type AskResponse,
+  type DocumentResponse,
   type LoginRequest,
   type LoginResponse,
   type RefreshRequest,
@@ -144,6 +145,13 @@ export class HttpApiClient implements ApiClient {
     return this.requestJson<AskResponse>('/api/ask', {
       method: 'POST',
       body: request,
+      accessToken,
+    })
+  }
+
+  getDocument(docId: string, accessToken: string): Promise<DocumentResponse> {
+    return this.requestJson<DocumentResponse>(`/api/docs/${encodeURIComponent(docId)}`, {
+      method: 'GET',
       accessToken,
     })
   }

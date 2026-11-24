@@ -102,10 +102,26 @@ export interface AskResponse {
   meta: AskMeta
 }
 
+export type DocumentStatus = 'active' | 'retired'
+
+export interface DocumentSection {
+  section: string
+  content: string
+}
+
+export interface DocumentResponse {
+  docId: string
+  title: string
+  updated: string
+  status: DocumentStatus
+  sections: DocumentSection[]
+}
+
 export interface ApiClient {
   login(request: LoginRequest): Promise<LoginResponse>
   refresh(request: RefreshRequest): Promise<RefreshResponse>
   logout(refreshToken: string, accessToken: string | null): Promise<void>
   me(accessToken: string): Promise<User>
   ask(request: AskRequest, accessToken: string): Promise<AskResponse>
+  getDocument(docId: string, accessToken: string): Promise<DocumentResponse>
 }
