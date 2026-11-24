@@ -2,7 +2,7 @@
 
 > 누가 무엇을 했고, 지금 어디까지 왔는지 적는 파일입니다. 자세한 규칙은 `docs/orca-run.md`, 설계는 `docs/plan.md`.
 > **고치는 규칙:** 이 파일은 Claude(조정자)만 관리합니다. Gemini는 작업이 끝나면 커밋하고 "무엇을 어디에 넣었는지"를 보고만 하며, 이 파일은 고치지 않습니다. Claude가 그 보고와 커밋을 확인해서 3장에 옮깁니다 (한 사람만 써서 합칠 때 충돌이 나지 않게).
-> 마지막 갱신: 2026-11-24, Claude
+> 마지막 갱신: 2026-11-24 (2일차), Claude
 
 ## 1. 현재 위치 — 1일차 끝 ✅
 
@@ -12,7 +12,7 @@
 | A'. 이름 충돌 수정 | ✅ main (`11f06ec`) | 팀장 이름을 Gemini 문서에 맞춤 |
 | B. 서로의 문서로 질문 쓰기 | ✅ main (`90c3819`) | Claude 50개, Gemini 50개 |
 | C. 검사 + 고치기 + 70/30 분리 | ✅ main | `tools/check_data.py` 오류 0건, `eval/questions.csv` 70 / `eval/holdout.csv` 30 |
-| 2일차 | ⏳ 다음 | Claude: `docs/api.md` → `backend/` + `docker-compose.yml` / Gemini: `frontend/` (가짜 API) |
+| 2일차 | 🔄 진행 중 | Claude: `docs/api.md` v1 ✅, `backend/` + `docker-compose.yml` ✅ (테스트 5개 통과, health db·redis UP) / Gemini: `frontend/` (가짜 API) 진행 중 |
 
 브랜치: Claude = `Mal-Mi-Jal/ax`, Gemini = `Mal-Mi-Jal/gemini-part`. 원격 저장소는 없고, push하지 않음.
 
@@ -62,6 +62,17 @@
 | attack | 4 | 2 |
 | **합** | **70** | **30** |
 
+### 2일차 (2026-11-24)
+- `docs/api.md` v1: login / refresh / me / ask, 오류 형식(`error.code`), 데모 계정 4개(비밀번호는 문서에 없음), mock 규칙 → main `16c05cb`
+- `docker-compose.yml`: `pgvector/pgvector:0.8.1-pg17` + `redis:7.4-alpine`, 포트는 127.0.0.1에만, healthcheck
+- `backend/`: Spring Boot 4.1.3 + Java 21 (Gradle), start.spring.io에서 생성
+  - `V1__init.sql`: users, documents, chunks(`vector(1024)`, HNSW 인덱스), PUBLIC↔dept CHECK 제약
+  - `application.yml`: DB·Redis는 환경 변수(로컬 기본값), `ddl-auto: validate`, `open-in-view: false`, actuator health
+  - `WebConfig`: `/api/**` CORS를 `http://localhost:5173`에만 허용
+  - 테스트(Testcontainers) 5개 통과: 테이블·pgvector, 권한 CHECK 제약, 1024차원 벡터 거리, Redis 만료
+  - 실제 실행: `/actuator/health` → db UP, redis UP, Flyway v1 적용 확인 후 앱 종료
+- `docs/learn-notes.md`: Docker Compose, PostgreSQL+pgvector, Redis, Flyway, Testcontainers 절 추가
+
 ## 3. Gemini가 한 것
 
 ### 단계 A (2026-11-23)
@@ -93,6 +104,8 @@
 | 2026-11-24 | 조직에 없는 "본부장" → 재무팀장 승인으로 | 사용자 |
 | 2026-11-24 | `pub-travel` 2박 이상 출장은 "대표 확인" | 사용자 |
 | 2026-11-24 | 평가셋 분리: 유형별 층화, 시드 `20261124`, 70/30 | Claude (orca-run.md 4장) |
+| 2026-11-24 | **Spring Boot 4.1.3 + Spring AI 2.0.1** (둘 다 정식판). Boot 4.2는 Spring AI가 마일스톤(2.1.0-M1)뿐이라 보류. start.spring.io 호환표로 확인 | Claude (plan.md 5장 "버전 호환 먼저 확인") |
+| 2026-11-24 | api.md: refresh 토큰은 응답 본문으로, 회전(매번 새로 발급). 화면은 access는 메모리, refresh는 sessionStorage | Claude |
 
 ## 5. 남은 메모
 

@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: assistant
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:moa}
+    username: ${DB_USER:moa}
+    password: ${DB_PASSWORD:moa_local}   # 로컬 전용 기본값. 진짜 값은 환경 변수로만
+  jpa:
+    open-in-view: false        # 컨트롤러까지 DB 연결을 붙잡지 않음 (N+1·커넥션 고갈 예방)
+    hibernate:
+      ddl-auto: validate       # 테이블은 Flyway만 만든다. JPA는 맞는지 검사만 (RamenLog의 ddl-auto: update 약점)
+  flyway:
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: always     # 로컬 확인용: db·redis 상태가 보임. 6일차 인증을 붙일 때 다시 정함
+
+app:
+  cors:
+    allowed-origins: http://localhost:5173   # Vite 개발 서버 (docs/api.md 0장)

@@ -1,0 +1,35 @@
+# 로컬 개발용: PostgreSQL(+pgvector) + Redis
+# 켜기:  docker compose up -d      상태: docker compose ps      끄기: docker compose down
+# 앱(backend)은 2일차에는 PC에서 직접 실행 (./gradlew bootRun). 12일차에 앱 컨테이너를 여기에 추가한다.
+name: moa-assistant
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg17   # Postgres 17 + pgvector 0.8.1 (벡터 검색 확장)
+    environment:
+      POSTGRES_DB: moa
+      POSTGRES_USER: moa
+      # 로컬 전용 기본값. 바꾸려면 저장소 맨 위 .env 파일에 DB_PASSWORD=... (커밋 금지, .gitignore에 있음)
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-moa_local}
+    ports:
+      - "127.0.0.1:5432:5432"             # 내 PC에서만 접속 (같은 와이파이의 다른 기기는 못 들어옴)
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # 컨테이너를 지워도 데이터는 남음 (지우려면 docker compose down -v)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U moa -d moa"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
