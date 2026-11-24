@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { askQuestion, IS_MOCK_MODE } from '../api/client'
-import { ApiError, type AskResponse, type User } from '../api/types'
+import { ApiError, NetworkError, type AskResponse, type User } from '../api/types'
 import { AnswerMessage } from './AnswerMessage'
 
 interface ChatPageProps {
   user: User
-  onLogout: () => void
+  onLogout: () => Promise<void> | void
 }
 
 interface ChatMessage {
@@ -66,7 +66,9 @@ export function ChatPage({ user, onLogout }: ChatPageProps) {
         { id: botMsgId, role: 'assistant', response, tokenRefreshed },
       ])
     } catch (error) {
-      if (error instanceof ApiError) {
+      if (error instanceof NetworkError) {
+        setInputError(error.message)
+      } else if (error instanceof ApiError) {
         if (error.code === 'BAD_REQUEST') {
           setInputError(error.message)
           setQuestion(rawText)
@@ -128,7 +130,7 @@ export function ChatPage({ user, onLogout }: ChatPageProps) {
               {user.deptName} · {user.dept}
             </span>
           </div>
-          <button type="button" className="ghost-button" onClick={onLogout}>
+          <button type="button" className="ghost-button" onClick={() => void onLogout()}>
             로그아웃
           </button>
         </div>
