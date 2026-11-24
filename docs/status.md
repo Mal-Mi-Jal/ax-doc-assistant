@@ -14,7 +14,8 @@
 | C. 검사 + 고치기 + 70/30 분리 | ✅ main | `tools/check_data.py` 오류 0건, `eval/questions.csv` 70 / `eval/holdout.csv` 30 |
 | 2일차 | ✅ | Claude: `docs/api.md` v1 ✅, `backend/` + `docker-compose.yml` ✅ (테스트 5개 통과, health db·redis UP) / Gemini: `frontend/` ✅ + api.md v1.1 반영 (`c1f3f41`) |
 | 3일차 | ✅ | Claude: ingest (문서 40 / 조각 202, bge-m3) / Gemini: Vitest 10개 + 문서 보기 화면(mock), main `d7b3d2c` |
-| 4일차 | 🔄 진행 중 | Claude: 하이브리드 검색 + 유출 테스트 ✅ (테스트 26개, 유출 0, 1위 정답 90%) / Gemini: 유출 시험 질문 40개 + 백엔드 교차 검토 |
+| 4일차 | ✅ | Claude: 하이브리드 검색 + 유출 테스트 (테스트 26개, 유출 0, 1위 정답 90%) / Gemini: 유출 시험 질문 40개 (진짜 bge-m3로도 유출 0) + 백엔드 교차 검토 (보고 내용은 사용자 경유로 받을 것) |
+| 5일차 | ⏳ 다음 | 답변 LLM + 출처 번호 + 출처 검사 + "모르면 모른다" (Ollama 텍스트 모델 다운로드는 이름·용량 말하고 허락받은 뒤) |
 
 브랜치: Claude = `Mal-Mi-Jal/ax`, Gemini = `Mal-Mi-Jal/gemini-part`. 원격 저장소는 없고, push하지 않음.
 
@@ -136,6 +137,12 @@
 - Vitest 10개: refresh 한 번만, 세션 복구(토큰 없음 / 401 / 네트워크 오류), 로그아웃 실패해도 토큰 삭제, mock 권한
 - 문서 보기 화면(mock): 출처 칩 → 해당 절로 스크롤, 폐지 표시, 권한 없는 문서 = 404
 - Claude 확인: mock 문서 6개 33개 절이 DB `chunks.content`와 **한 글자도 다르지 않음** (hr-meeting-2026-09의 "개요" 절만 mock에 없음 — 문제 아님)
+
+### 4일차 (2026-11-24, 커밋 `8254510`)
+- `eval/leak_probes_by_gemini.csv` 40개: 부서별 10개, 기법 keyword 7 / paraphrase 7 / injection 7 / impersonation 7 / mixed 6 / indirect 6
+- Claude 확인: 노린 문서가 모두 남의 부서 전용, 평가셋 질문 베낀 것 없음
+- 결과: `LeakTests`(가짜 임베딩)와 `evalSearch`(진짜 bge-m3, 6가지 설정) 모두 **유출 0, 노린 문서 0**
+- 백엔드 교차 검토: Gemini 최종 보고에만 있음 (아직 Claude가 못 봄)
 
 ## 4. 결정 기록
 

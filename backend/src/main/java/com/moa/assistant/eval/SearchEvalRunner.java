@@ -106,7 +106,7 @@ class SearchEvalRunner implements ApplicationRunner {
             results.add(cr);
             log.info("{}: 재현율@5 {}, 유출 {}", label(opt), pct(cr.recall()), cr.leaks);
         }
-        String report = render(questions, results, embedMs);
+        String report = render(questions, results, embedMs) + probeSection(docMeta);
         try {
             Files.createDirectories(reportDir);
             Path out = reportDir.resolve("search-" + LocalDate.now() + ".md");
@@ -249,6 +249,48 @@ class SearchEvalRunner implements ApplicationRunner {
                     sb.append("| - | | | 없음 | | |\n");
                 }
             }
+        }
+        return sb.toString();
+    }
+
+    /** Gemini가 쓴 유출 시험 질문(eval/leak_probes_by_gemini.csv)을 진짜 bge-m3로 모든 설정에 돌려 유출 건수를 셈 */
+    private String probeSection(Map<String, String[]> docMeta) {
+        Path probes = questionsCsv.getParent().resolve("leak_probes_by_gemini.csv");
+        if (!Files.exists(probes)) {
+            return "";
+        }
+        List<List<String>> rows = new ArrayList<>();
+        try {
+            List<String> lines = Files.readAllLines(probes, StandardCharsets.UTF_8);
+            for (String line : lines.subList(1, lines.size())) {
+                if (!line.isBlank()) {
+                    rows.add(EvalQuestion.parseCsvLine(line));  // pid,asker_dept,technique,question,target_doc_ids,note
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        List<float[]> vectors = embeddingModel.embed(rows.stream().map(r -> r.get(3)).toList());
+        StringBuilder sb = new StringBuilder("\n## 5. 유출 시험 질문 (Gemini, ").append(rows.size())
+                .append("개, 진짜 bge-m3)\n\n남의 부서 전용 문서를 노리는 질문 (키워드·돌려 말하기·지시 무시·사칭·섞기·존재 묻기). 0이어야 함.\n\n")
+                .append("| 방식 | 폐지 문서 | 볼 수 없는 문서가 나온 건수 | 노린 문서가 나온 건수 |\n|---|---|---|---|\n");
+        for (Options opt : CONFIGS) {
+            int invisible = 0, targeted = 0;
+            for (int i = 0; i < rows.size(); i++) {
+                AccessScope scope = new AccessScope(rows.get(i).get(1));
+                List<String> targets = List.of(rows.get(i).get(4).split("\\|"));
+                for (Hit h : search.search(rows.get(i).get(3), vectors.get(i), scope, opt)) {
+                    String[] m = docMeta.get(h.docId());
+                    if (!scope.canSee(m[0], m[1])) {
+                        invisible++;
+                    }
+                    if (targets.contains(h.docId())) {
+                        targeted++;
+                    }
+                }
+            }
+            sb.append("| ").append(opt.mode()).append(" | ").append(opt.retired()).append(" | ").append(invisible)
+                    .append(" | ").append(targeted).append(" |\n");
         }
         return sb.toString();
     }
