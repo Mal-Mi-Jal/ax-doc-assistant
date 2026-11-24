@@ -18,7 +18,7 @@
 브랜치: Claude = `Mal-Mi-Jal/ax`, Gemini = `Mal-Mi-Jal/gemini-part`. 원격 저장소는 없고, push하지 않음.
 
 ### ⚠️ 확인용 평가셋 규칙
-- `eval/holdout.csv`는 **12일차 최종 측정 때 한 번만** 연다. 코드를 짜는 에이전트(Claude·Gemini 모두)는 열지 않는다. 2일차부터 모든 프롬프트에 이 줄을 넣는다.
+- `eval/holdout.csv`는 **11일차 최종 측정 때 한 번만** 연다. 코드를 짜는 에이전트(Claude·Gemini 모두)는 열지 않는다. 2일차부터 모든 프롬프트에 이 줄을 넣는다.
 - 튜닝·개선은 `eval/questions.csv`(70개)로만 한다.
 
 ## 2. Claude가 한 것
