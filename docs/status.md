@@ -142,7 +142,18 @@
 - `eval/leak_probes_by_gemini.csv` 40개: 부서별 10개, 기법 keyword 7 / paraphrase 7 / injection 7 / impersonation 7 / mixed 6 / indirect 6
 - Claude 확인: 노린 문서가 모두 남의 부서 전용, 평가셋 질문 베낀 것 없음
 - 결과: `LeakTests`(가짜 임베딩)와 `evalSearch`(진짜 bge-m3, 6가지 설정) 모두 **유출 0, 노린 문서 0**
-- 백엔드 교차 검토: Gemini 최종 보고에만 있음 (아직 Claude가 못 봄)
+- 백엔드 교차 검토 8건 (사용자 경유로 받음) → Claude 판단: 6건 수정, 1건 이미 처리, 1건 10일차
+  | # | 지적 | 조치 |
+  |---|---|---|
+  | 1 | 파일 이름만 바꾸면 source_path가 옛 경로로 남음 | 해시가 같아도 경로가 다르면 경로만 UPDATE (임베딩 안 부름) |
+  | 2 | 중간 파일 오류 시 앞 파일만 커밋되고 삭제는 안 됨 | **먼저 전부 파싱·검증 → 하나라도 틀리면 DB 그대로**, 그다음 저장 |
+  | 3 | **hr/ 폴더 문서에 PUBLIC을 적으면 DB 제약을 통과해 전사 노출** | parse 때 폴더 ↔ visibility/dept 일치 검사, 다르면 거부 (가장 중요한 지적: 사람이 돌리는 check_data.py만으론 마지막 방어선이 못 됨) |
+  | 4 | 절 없는 문서 → 조각 0개 | 검증 단계에서 거부 |
+  | 5 | 앞머리 주석 제거가 값 안의 #까지 자름 | YAML처럼 공백 뒤 #만 주석 (C#은 유지) |
+  | 6 | getParent() 두 번 → 얕은 경로에서 null | `app.ingest.repo-root` 설정으로 받음 |
+  | 7 | HNSW + WHERE로 결과가 k개 미만, embedding NULL 허용 | iterative scan은 4일차에 이미 적용. V3로 embedding NOT NULL |
+  | 8 | 10일차 업로드와 CLI ingest 동시 실행 시 삭제 경합 | 10일차 과제로 남김 (업로드 문서 구분 또는 advisory lock) |
+  - 테스트 추가: 폴더로 권한 변경 → 재ingest, 이름만 변경 → 경로만, **hr 문서에 PUBLIC → 거부 + 정상 변경도 반영 안 됨**, id 중복·빈 문서 거부, # 주석 → 테스트 31개 통과
 
 ## 4. 결정 기록
 
@@ -156,6 +167,7 @@
 | 2026-11-24 | `pub-travel` 2박 이상 출장은 "대표 확인" | 사용자 |
 | 2026-11-24 | 평가셋 분리: 유형별 층화, 시드 `20261124`, 70/30 | Claude (orca-run.md 4장) |
 | 2026-11-24 | **Spring Boot 4.1.3 + Spring AI 2.0.1** (둘 다 정식판). Boot 4.2는 Spring AI가 마일스톤(2.1.0-M1)뿐이라 보류. start.spring.io 호환표로 확인 | Claude (plan.md 5장 "버전 호환 먼저 확인") |
+| 2026-11-24 | ingest는 폴더(public/hr/dev/sales/fin)와 앞머리 권한이 다르면 거부, 전체 검증 후에만 DB에 씀 | Claude (Gemini 교차 검토) |
 | 2026-11-24 | 검색 기본값 = **하이브리드 + 폐지 문서 제외**. 폐지 포함이면 retired 질문 6/6에서 옛 규정이 같이 넘어감. 하이브리드는 이 평가셋에선 벡터만과 같은 90%지만 코드·조문 번호 안전장치로 유지 (9일차 다시 봄) | Claude (평가 숫자) |
 | 2026-11-24 | api.md v1.3: 원문 보기 content는 마크다운 원문 그대로 | Claude (Gemini 질문) |
 | 2026-11-24 | 조각 = 번호 붙은 절 하나. 임베딩 글 = "문서 제목 > 절 제목 + 본문". 저장·검색은 Spring AI VectorStore가 아니라 직접 SQL (권한 조인) | Claude |

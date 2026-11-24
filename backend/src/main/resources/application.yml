@@ -43,3 +43,4 @@ app:
   ingest:
     run: false                 # true면 시작할 때 문서를 넣음 (./gradlew ingest가 켬)
     docs-dir: ${DOCS_DIR:../data/docs}   # backend 폴더에서 실행 기준
+    repo-root: ${REPO_ROOT:..}           # source_path를 저장소 기준 경로로 적는 기준 폴더

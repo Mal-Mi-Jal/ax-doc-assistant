@@ -94,16 +94,76 @@ class IngestServiceTests {
     }
 
     @Test
-    void permissionChangeInFrontMatterTriggersReingest() throws IOException {
+    void permissionChangeByMovingToDeptFolderTriggersReingest() throws IOException {
         ingest.ingestAll(docs, repo);
-        // 본문은 그대로, 앞머리의 권한만 바꿈 → 해시가 바뀌어 다시 들어가야 함 (권한 변경을 놓치면 유출)
+        // 전사 문서를 인사팀 전용으로 바꿈: hr/ 폴더로 옮기고 앞머리 권한도 바꿈 → 해시가 바뀌어 다시 들어가야 함
         Path org = docs.resolve("public/pub-org.md");
-        Files.writeString(org, Files.readString(org)
+        Files.writeString(docs.resolve("hr/pub-org.md"), Files.readString(org)
                 .replace("visibility: PUBLIC", "visibility: DEPT").replace("dept: null", "dept: HR"));
+        Files.delete(org);
 
         IngestService.IngestReport r = ingest.ingestAll(docs, repo);
         assertThat(r.updated()).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT dept FROM documents WHERE id = 'pub-org'", String.class)).isEqualTo("HR");
+        assertThat(jdbc.queryForMap("SELECT dept, source_path FROM documents WHERE id = 'pub-org'"))
+                .containsEntry("dept", "HR").containsEntry("source_path", "data/docs/hr/pub-org.md");
+    }
+
+    @Test
+    void renamedFileUpdatesOnlyPathWithoutReembedding() throws IOException {
+        ingest.ingestAll(docs, repo);
+        int calls = fakeEmbedding.calls.get();
+        Files.move(docs.resolve("public/pub-leave.md"), docs.resolve("public/pub-leave-renamed.md"));
+
+        IngestService.IngestReport r = ingest.ingestAll(docs, repo);
+        assertThat(r.moved()).isEqualTo(1);
+        assertThat(r.updated() + r.added() + r.deleted()).isZero();
+        assertThat(fakeEmbedding.calls.get()).isEqualTo(calls);
+        assertThat(jdbc.queryForObject("SELECT source_path FROM documents WHERE id = 'pub-leave'", String.class))
+                .isEqualTo("data/docs/public/pub-leave-renamed.md");
+    }
+
+    @Test
+    void wrongPermissionInDeptFolderIsRejectedAndNothingIsWritten() throws IOException {
+        ingest.ingestAll(docs, repo);
+        Path leave = docs.resolve("public/pub-leave.md");
+        Files.writeString(leave, Files.readString(leave).replace("3영업일 전까지", "5영업일 전까지"));  // 정상 변경 하나
+        Files.delete(docs.resolve("dev/dev-deploy-v1.md"));                                            // 정상 삭제 하나
+        // 실수: 인사팀 폴더 문서에 PUBLIC을 적음 → 이대로 들어가면 급여 테이블이 전사에 노출
+        Path salary = docs.resolve("hr/hr-salary-table.md");
+        Files.writeString(salary, Files.readString(salary)
+                .replace("visibility: DEPT", "visibility: PUBLIC").replace("dept: HR", "dept: null"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ingest.ingestAll(docs, repo))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("hr-salary-table");
+        // 앞의 정상 변경·삭제도 하나도 반영되지 않아야 함 (반만 반영 금지)
+        assertThat(jdbc.queryForObject(
+                "SELECT content FROM chunks WHERE document_id = 'pub-leave' AND section = '제3조 (신청 시기)'", String.class))
+                .contains("3영업일 전까지");
+        assertThat(count("SELECT count(*) FROM documents WHERE id = 'dev-deploy-v1'")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT visibility FROM documents WHERE id = 'hr-salary-table'", String.class))
+                .isEqualTo("DEPT");
+    }
+
+    @Test
+    void duplicateIdAndEmptyDocumentAreRejected() throws IOException {
+        Files.writeString(docs.resolve("public/pub-copy.md"), Files.readString(docs.resolve("public/pub-leave.md")));
+        Files.writeString(docs.resolve("public/pub-empty.md"), """
+                ---
+                id: pub-empty
+                title: 빈 문서
+                visibility: PUBLIC
+                dept: null
+                version: 1
+                updated: 2026-11-24
+                status: active
+                ---
+
+                # 빈 문서
+                """);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ingest.ingestAll(docs, repo))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("id 중복: pub-leave").hasMessageContaining("본문 절이 하나도 없음");
+        assertThat(count("SELECT count(*) FROM documents")).isZero();
     }
 
     @Test

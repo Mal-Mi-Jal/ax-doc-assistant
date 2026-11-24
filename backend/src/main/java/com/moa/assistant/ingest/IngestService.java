@@ -54,26 +54,58 @@ public class IngestService {
      * @param repoRoot source_path를 저장소 기준 경로로 적기 위한 기준 폴더 (보통 docsDir/../..)
      */
     public IngestReport ingestAll(Path docsDir, Path repoRoot) {
-        List<Path> files = listMarkdownFiles(docsDir);
-        Map<String, String> existingHashes = new HashMap<>();
-        jdbc.query("SELECT id, content_hash FROM documents",
-                rs -> { existingHashes.put(rs.getString(1), rs.getString(2)); });
-
-        int added = 0, updated = 0, unchanged = 0, chunkCount = 0;
-        List<String> changed = new ArrayList<>();
+        // 1단계: 전부 읽고 검증만 (DB에 아무것도 안 씀). 하나라도 틀리면 여기서 멈춰서 "반만 반영"되지 않게
+        // (Gemini 교차 검토 2026-11-24: 20번째 파일에서 오류가 나면 1~19번만 커밋되고 삭제는 안 되던 문제)
+        List<MarkdownDocument> docs = new ArrayList<>();
+        Map<String, List<DocumentChunk>> chunksById = new HashMap<>();
         Set<String> seen = new HashSet<>();
-
-        for (Path file : files) {
-            MarkdownDocument doc = MarkdownDocumentParser.parse(repoRoot, file);
-            if (!seen.add(doc.id())) {
-                throw new IllegalStateException("문서 id 중복: " + doc.id() + " (" + doc.sourcePath() + ")");
+        List<String> problems = new ArrayList<>();
+        for (Path file : listMarkdownFiles(docsDir)) {
+            try {
+                MarkdownDocument doc = MarkdownDocumentParser.parse(repoRoot, file);
+                if (!seen.add(doc.id())) {
+                    problems.add("문서 id 중복: " + doc.id() + " (" + doc.sourcePath() + ")");
+                    continue;
+                }
+                List<DocumentChunk> chunks = MarkdownDocumentParser.chunk(doc);
+                if (chunks.isEmpty()) {
+                    problems.add("본문 절이 하나도 없음: " + doc.sourcePath());
+                    continue;
+                }
+                docs.add(doc);
+                chunksById.put(doc.id(), chunks);
+            } catch (IllegalArgumentException e) {
+                problems.add(e.getMessage());
             }
-            String oldHash = existingHashes.get(doc.id());
-            if (doc.contentHash().equals(oldHash)) {
-                unchanged++;
+        }
+        if (!problems.isEmpty()) {
+            throw new IllegalStateException("ingest 전 검증 실패 " + problems.size() + "건 (DB는 그대로):\n- "
+                    + String.join("\n- ", problems));
+        }
+
+        // 2단계: 바뀐 것만 임베딩·저장
+        Map<String, String[]> existing = new HashMap<>();  // id -> {content_hash, source_path}
+        jdbc.query("SELECT id, content_hash, source_path FROM documents",
+                rs -> { existing.put(rs.getString(1), new String[] {rs.getString(2), rs.getString(3)}); });
+
+        int added = 0, updated = 0, unchanged = 0, moved = 0, chunkCount = 0;
+        List<String> changed = new ArrayList<>();
+
+        for (MarkdownDocument doc : docs) {
+            String[] old = existing.get(doc.id());
+            if (old != null && doc.contentHash().equals(old[0])) {
+                if (!doc.sourcePath().equals(old[1])) {
+                    // 내용은 같고 파일 이름·위치만 바뀜 → 임베딩 없이 경로만 (폴더가 바뀌면 권한도 바뀌어 해시가 달라지므로 여기 안 옴)
+                    jdbc.update("UPDATE documents SET source_path = ? WHERE id = ?", doc.sourcePath(), doc.id());
+                    moved++;
+                    log.info("ingest 경로만 갱신 {} → {}", old[1], doc.sourcePath());
+                } else {
+                    unchanged++;
+                }
                 continue;
             }
-            List<DocumentChunk> chunks = MarkdownDocumentParser.chunk(doc);
+            String oldHash = old == null ? null : old[0];
+            List<DocumentChunk> chunks = chunksById.get(doc.id());
             List<float[]> vectors = embed(doc, chunks);  // 느린 Ollama 호출은 트랜잭션 밖에서
             tx.executeWithoutResult(status -> save(doc, chunks, vectors));
             chunkCount += chunks.size();
@@ -86,14 +118,16 @@ public class IngestService {
             log.info("ingest {} {} ({}개 조각)", oldHash == null ? "추가" : "갱신", doc.id(), chunks.size());
         }
 
-        List<String> removed = existingHashes.keySet().stream().filter(id -> !seen.contains(id)).sorted().toList();
+        // 10일차 메모 (Gemini 검토): 관리자 업로드가 생기면 이 "폴더에 없으면 삭제"가 업로드 문서를 지울 수 있음
+        // → 업로드 문서와 폴더 문서를 구분하거나 advisory lock으로 직렬화할 것
+        List<String> removed = existing.keySet().stream().filter(id -> !seen.contains(id)).sorted().toList();
         for (String id : removed) {
             jdbc.update("DELETE FROM documents WHERE id = ?", id);
             log.info("ingest 삭제 {}", id);
         }
         changed.addAll(removed);
         // 8일차: 여기서 changed 문서가 들어간 답변 캐시를 지운다 (plan.md 6장 ②)
-        return new IngestReport(added, updated, unchanged, removed.size(), chunkCount, List.copyOf(changed));
+        return new IngestReport(added, updated, unchanged, moved, removed.size(), chunkCount, List.copyOf(changed));
     }
 
     private List<float[]> embed(MarkdownDocument doc, List<DocumentChunk> chunks) {
@@ -159,6 +193,7 @@ public class IngestService {
         }
     }
 
-    public record IngestReport(int added, int updated, int unchanged, int deleted, int chunks, List<String> changedDocIds) {
+    public record IngestReport(int added, int updated, int unchanged, int moved, int deleted, int chunks,
+                               List<String> changedDocIds) {
     }
 }

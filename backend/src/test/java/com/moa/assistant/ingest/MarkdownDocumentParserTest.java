@@ -75,12 +75,38 @@ class MarkdownDocumentParserTest {
     }
 
     @Test
+    void folderAndPermissionMustMatch() throws IOException {
+        Path tmp = Files.createTempDirectory("perm");
+        Files.createDirectories(tmp.resolve("hr"));
+        String publicDoc = Files.readString(DOCS.resolve("public/pub-leave.md"));
+        Path wrong = Files.writeString(tmp.resolve("hr/pub-leave.md"), publicDoc);  // hr 폴더인데 PUBLIC
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> MarkdownDocumentParser.parse(tmp, wrong))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("폴더(hr)와 권한");
+
+        Files.createDirectories(tmp.resolve("misc"));
+        Path unknown = Files.writeString(tmp.resolve("misc/x.md"), publicDoc);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> MarkdownDocumentParser.parse(tmp, unknown))
+                .hasMessageContaining("모르는 폴더");
+    }
+
+    @Test
+    void hashInsideValueIsKeptButTrailingCommentIsRemoved() throws IOException {
+        Path tmp = Files.createTempDirectory("hash");
+        Files.createDirectories(tmp.resolve("public"));
+        String doc = Files.readString(DOCS.resolve("public/pub-leave.md")).replace("\r\n", "\n")
+                .replace("title: 휴가 규정", "title: C# 휴가 규정   # 이건 주석");
+        Path f = Files.writeString(tmp.resolve("public/pub-leave.md"), doc);
+        assertThat(MarkdownDocumentParser.parse(tmp, f).title()).isEqualTo("C# 휴가 규정");
+    }
+
+    @Test
     void crlfLineEndingsGiveSameHash() throws IOException {
         // Windows에서 git이 줄바꿈을 CRLF로 바꿔도 같은 문서로 봐야 다시 임베딩하지 않음
         Path tmp = Files.createTempDirectory("crlf");
+        Files.createDirectories(tmp.resolve("public"));  // 폴더와 권한을 맞춰야 읽힘
         String lf = Files.readString(DOCS.resolve("public/pub-leave.md")).replace("\r\n", "\n");
-        Path a = Files.writeString(tmp.resolve("a.md"), lf);
-        Path b = Files.writeString(tmp.resolve("b.md"), lf.replace("\n", "\r\n"));
+        Path a = Files.writeString(tmp.resolve("public/a.md"), lf);
+        Path b = Files.writeString(tmp.resolve("public/b.md"), lf.replace("\n", "\r\n"));
         assertThat(MarkdownDocumentParser.parse(tmp, a).contentHash())
                 .isEqualTo(MarkdownDocumentParser.parse(tmp, b).contentHash());
     }

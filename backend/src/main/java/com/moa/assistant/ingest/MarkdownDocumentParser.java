@@ -48,11 +48,14 @@ public final class MarkdownDocumentParser {
         String body = raw.substring(end + 5);
 
         String dept = meta.get("dept");
+        dept = dept == null || dept.equals("null") ? null : dept;
+        String visibility = require(meta, "visibility", file);
+        checkFolderMatchesPermission(file, visibility, dept);
         return new MarkdownDocument(
                 require(meta, "id", file),
                 require(meta, "title", file),
-                require(meta, "visibility", file),
-                dept == null || dept.equals("null") ? null : dept,
+                visibility,
+                dept,
                 Integer.parseInt(require(meta, "version", file)),
                 LocalDate.parse(require(meta, "updated", file)),
                 require(meta, "status", file),
@@ -119,6 +122,28 @@ public final class MarkdownDocumentParser {
         return parts;
     }
 
+    /** 폴더 → 있어야 할 권한. 폴더와 앞머리가 다르면 거부 (hr/ 문서에 실수로 PUBLIC을 적으면 전사에 노출되므로) */
+    private static final Map<String, String> FOLDER_DEPT = Map.of(
+            "public", "PUBLIC", "hr", "HR", "dev", "DEV", "sales", "SALES", "fin", "FIN");
+
+    private static void checkFolderMatchesPermission(Path file, String visibility, String dept) {
+        String folder = file.getParent() == null ? "" : file.getParent().getFileName().toString();
+        String expected = FOLDER_DEPT.get(folder);
+        if (expected == null) {
+            throw new IllegalArgumentException("모르는 폴더 '" + folder + "' (public/hr/dev/sales/fin만): " + file);
+        }
+        boolean ok = expected.equals("PUBLIC")
+                ? "PUBLIC".equals(visibility) && dept == null
+                : "DEPT".equals(visibility) && expected.equals(dept);
+        if (!ok) {
+            throw new IllegalArgumentException("폴더(" + folder + ")와 권한(visibility=" + visibility + ", dept=" + dept
+                    + ")이 맞지 않음 — 권한 오기입은 유출이므로 넣지 않음: " + file);
+        }
+    }
+
+    /** 줄 끝 주석: 공백 뒤의 # 부터 (id: pub-leave   # 설명). "C# 규칙", "이슈#12"처럼 값 안의 #는 남긴다 */
+    private static final Pattern TRAILING_COMMENT = Pattern.compile("\\s+#.*$");
+
     private static Map<String, String> parseFrontMatter(String head) {
         Map<String, String> meta = new LinkedHashMap<>();
         for (String line : head.split("\n")) {
@@ -126,11 +151,7 @@ public final class MarkdownDocumentParser {
             if (colon < 0) {
                 continue;
             }
-            String value = line.substring(colon + 1);
-            int comment = value.indexOf('#');  // 줄 끝 주석 제거 (id: pub-leave   # 설명)
-            if (comment >= 0) {
-                value = value.substring(0, comment);
-            }
+            String value = TRAILING_COMMENT.matcher(line.substring(colon + 1)).replaceFirst("");
             meta.put(line.substring(0, colon).trim(), value.trim());
         }
         return meta;
