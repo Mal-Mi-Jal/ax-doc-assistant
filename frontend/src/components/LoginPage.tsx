@@ -1,0 +1,153 @@
+import { useState, type FormEvent } from 'react'
+import { IS_MOCK_MODE, login } from '../api/client'
+import { DEMO_USERS } from '../api/mockClient'
+import { ApiError, type User } from '../api/types'
+
+interface LoginPageProps {
+  onLoginSuccess: (user: User) => void
+  noticeMessage?: string | null
+}
+
+const DEMO_ACCOUNT_LIST = Object.values(DEMO_USERS)
+
+export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
+  const [employeeId, setEmployeeId] = useState('')
+  const [password, setPassword] = useState('')
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setErrorMessage(null)
+    setSubmitting(true)
+
+    try {
+      const user = await login(employeeId, password)
+      onLoginSuccess(user)
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.code === 'INTERNAL') {
+          setErrorMessage('잠시 후 다시 시도해 주세요.')
+        } else {
+          setErrorMessage(error.message)
+        }
+      } else {
+        setErrorMessage('잠시 후 다시 시도해 주세요.')
+      }
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  function handleSelectDemo(demoId: string) {
+    setEmployeeId(demoId)
+    if (IS_MOCK_MODE && !password) {
+      setPassword('demo1234')
+    }
+    setErrorMessage(null)
+  }
+
+  return (
+    <div className="login-shell">
+      <main className="login-card" aria-labelledby="login-title">
+        <div className="login-brand">
+          <span className="brand-mark" aria-hidden="true">
+            M
+          </span>
+          <div>
+            <p className="brand-kicker">모아상회 사내 지식 검색</p>
+            <h1 id="login-title" className="login-title">
+              사내 문서 AI 어시스턴트
+            </h1>
+          </div>
+        </div>
+
+        <p className="login-subtitle">
+          로그인한 계정의 부서 권한으로 열람 가능한 문서만 검색하고 출처를 함께 안내합니다.
+        </p>
+
+        {noticeMessage && (
+          <div className="alert-banner alert-warning" role="status">
+            {noticeMessage}
+          </div>
+        )}
+
+        <form className="login-form" onSubmit={handleSubmit} noValidate>
+          <div className="field-group">
+            <label htmlFor="employeeId" className="field-label">
+              사번
+            </label>
+            <input
+              id="employeeId"
+              name="employeeId"
+              type="text"
+              autoComplete="username"
+              placeholder="예: dev01"
+              value={employeeId}
+              onChange={(event) => setEmployeeId(event.target.value)}
+              disabled={submitting}
+              className="text-input"
+            />
+          </div>
+
+          <div className="field-group">
+            <label htmlFor="password" className="field-label">
+              비밀번호
+            </label>
+            <input
+              id="password"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              placeholder="비밀번호 입력"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              disabled={submitting}
+              className="text-input"
+            />
+          </div>
+
+          {errorMessage && (
+            <p className="field-error" role="alert">
+              {errorMessage}
+            </p>
+          )}
+
+          <button type="submit" className="primary-button" disabled={submitting}>
+            {submitting ? '로그인 확인 중…' : '로그인'}
+          </button>
+        </form>
+
+        <section className="demo-panel" aria-label="데모 계정 선택">
+          <div className="demo-panel-header">
+            <span className="demo-panel-title">로컬 데모 계정</span>
+            <span className={`mode-badge ${IS_MOCK_MODE ? 'mode-mock' : 'mode-live'}`}>
+              {IS_MOCK_MODE ? 'Mock API' : '실제 서버'}
+            </span>
+          </div>
+          <div className="demo-grid">
+            {DEMO_ACCOUNT_LIST.map((account) => (
+              <button
+                key={account.employeeId}
+                type="button"
+                className={`demo-chip ${employeeId === account.employeeId ? 'demo-chip-active' : ''}`}
+                onClick={() => handleSelectDemo(account.employeeId)}
+                disabled={submitting}
+              >
+                <span className="demo-chip-id">{account.employeeId}</span>
+                <span className="demo-chip-meta">
+                  {account.name} · {account.deptName}
+                </span>
+              </button>
+            ))}
+          </div>
+          {IS_MOCK_MODE && (
+            <p className="demo-hint">
+              Mock 모드에서는 위 4개 사번에 비어 있지 않은 아무 비밀번호나 입력하면 로그인됩니다.
+            </p>
+          )}
+        </section>
+      </main>
+    </div>
+  )
+}
