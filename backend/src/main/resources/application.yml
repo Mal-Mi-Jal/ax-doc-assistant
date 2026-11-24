@@ -15,6 +15,18 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+  ai:
+    model:
+      chat: none               # 답변 모델은 5일차에 붙임. 지금은 임베딩만
+      embedding: ollama
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      init:
+        pull-model-strategy: never   # 모델을 몰래 내려받지 않음 (다운로드는 사람이 허락한 뒤 직접)
+      embedding:
+        options:
+          model: bge-m3
+          keep-alive: 1m       # 다 쓰고 1분 뒤 GPU에서 내림 (기본 5분. 2026-10-30 GPU 멈춤 이력)
 
 management:
   endpoints:
@@ -28,3 +40,6 @@ management:
 app:
   cors:
     allowed-origins: http://localhost:5173   # Vite 개발 서버 (docs/api.md 0장)
+  ingest:
+    run: false                 # true면 시작할 때 문서를 넣음 (./gradlew ingest가 켬)
+    docs-dir: ${DOCS_DIR:../data/docs}   # backend 폴더에서 실행 기준

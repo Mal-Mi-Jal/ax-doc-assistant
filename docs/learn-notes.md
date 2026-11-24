@@ -83,6 +83,20 @@
 
 ---
 
+## Spring AI (3일차, 2026-11-24, Claude)
+
+- **한 줄**: Ollama·Claude 같은 AI 모델을 Spring 방식(자동 설정 + 인터페이스 주입)으로 부르게 해 주는 Spring 공식 라이브러리.
+- **비유**: DB를 `DataSource`/`JdbcTemplate` 인터페이스로 쓰고 실제 DB(MySQL, Postgres)는 설정으로 바꾸듯, AI도 `EmbeddingModel`·`ChatModel` 인터페이스로 쓰고 실제 모델(Ollama, Anthropic)은 `application.yml`로 바꿈.
+- **왜 여기서**: 답변 모델을 "로컬 Ollama ↔ Claude Haiku" 설정으로 바꾸기로 해서 (CLAUDE.md 4장). 오늘은 임베딩만.
+- **기본 사용**:
+  - 의존성: `org.springframework.ai:spring-ai-starter-model-ollama` (버전은 BOM `spring-ai-bom:2.0.1`이 정함)
+  - 설정: `spring.ai.ollama.base-url`, `spring.ai.ollama.embedding.options.model: bge-m3`, `spring.ai.model.chat: none`(답변 모델 끄기)
+  - 코드: 생성자로 `EmbeddingModel` 주입 → `embeddingModel.embed(List<String>)` → `List<float[]>` (문장마다 1,024개 숫자)
+  - 테스트: `EmbeddingModel`을 직접 구현한 가짜를 `@Primary` 빈으로 → Ollama 없이 테스트
+- **이 프로젝트의 어디에**: `backend/.../ingest/IngestService.java` (임베딩만 Spring AI, 저장은 JdbcTemplate로 우리 테이블에), `FakeEmbeddingConfiguration.java`(테스트)
+- **왜 Spring AI의 VectorStore는 안 쓰나 (면접 질문거리)**: VectorStore는 자기 테이블에 권한을 메타데이터 JSON으로 넣는 구조. 우리는 권한을 `documents` 테이블 조인의 `WHERE`로 거르고 싶어서(plan.md 6장 ①) 저장·검색 SQL은 직접 씀
+- **흔한 실수**: Spring Boot와 Spring AI 버전 짝이 안 맞음 → 시작할 때 클래스를 못 찾음. 이번엔 start.spring.io 호환표로 Boot 4.1.3 + Spring AI 2.0.1을 먼저 확인함 (Boot 4.2는 Spring AI 정식판이 아직 없음)
+
 ## React (2026-11-24)
 
 - **한 줄**: 화면을 작은 조각(컴포넌트)으로 나누고, 상태(`state`)가 바뀌면 화면을 알아서 다시 그려 주는 UI 라이브러리.

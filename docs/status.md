@@ -2,7 +2,7 @@
 
 > 누가 무엇을 했고, 지금 어디까지 왔는지 적는 파일입니다. 자세한 규칙은 `docs/orca-run.md`, 설계는 `docs/plan.md`.
 > **고치는 규칙:** 이 파일은 Claude(조정자)만 관리합니다. Gemini는 작업이 끝나면 커밋하고 "무엇을 어디에 넣었는지"를 보고만 하며, 이 파일은 고치지 않습니다. Claude가 그 보고와 커밋을 확인해서 3장에 옮깁니다 (한 사람만 써서 합칠 때 충돌이 나지 않게).
-> 마지막 갱신: 2026-11-24 (2일차), Claude
+> 마지막 갱신: 2026-11-24 (3일차), Claude
 
 ## 1. 현재 위치 — 1일차 끝 ✅
 
@@ -12,7 +12,8 @@
 | A'. 이름 충돌 수정 | ✅ main (`11f06ec`) | 팀장 이름을 Gemini 문서에 맞춤 |
 | B. 서로의 문서로 질문 쓰기 | ✅ main (`90c3819`) | Claude 50개, Gemini 50개 |
 | C. 검사 + 고치기 + 70/30 분리 | ✅ main | `tools/check_data.py` 오류 0건, `eval/questions.csv` 70 / `eval/holdout.csv` 30 |
-| 2일차 | 🔄 진행 중 | Claude: `docs/api.md` v1 ✅, `backend/` + `docker-compose.yml` ✅ (테스트 5개 통과, health db·redis UP) / Gemini: `frontend/` ✅ (빌드·타입 검사 통과, main에 합침). api.md v1.1 후속 수정 대기 |
+| 2일차 | ✅ | Claude: `docs/api.md` v1 ✅, `backend/` + `docker-compose.yml` ✅ (테스트 5개 통과, health db·redis UP) / Gemini: `frontend/` ✅ + api.md v1.1 반영 (`c1f3f41`) |
+| 3일차 | 🔄 진행 중 | Claude: ingest ✅ (문서 40 / 조각 202, bge-m3, 테스트 14개) / Gemini: Vitest + 문서 보기 화면(mock) |
 
 브랜치: Claude = `Mal-Mi-Jal/ax`, Gemini = `Mal-Mi-Jal/gemini-part`. 원격 저장소는 없고, push하지 않음.
 
@@ -73,6 +74,15 @@
   - 실제 실행: `/actuator/health` → db UP, redis UP, Flyway v1 적용 확인 후 앱 종료
 - `docs/learn-notes.md`: Docker Compose, PostgreSQL+pgvector, Redis, Flyway, Testcontainers 절 추가
 
+### 3일차 (2026-11-24)
+- `backend/.../ingest/`: `MarkdownDocumentParser`(앞머리 + 절 단위 조각, 첫 절 앞 글은 "개요"), `IngestService`(해시 비교 → 바뀐 것만 임베딩·저장, 사라진 문서 삭제, 문서당 트랜잭션), `./gradlew ingest`
+- Spring AI 2.0.1 `spring-ai-starter-model-ollama`: 임베딩만 (`spring.ai.model.chat: none`). 설정 키는 jar 메타데이터로 확인
+- 해시는 파일 전체(앞머리 포함, 줄바꿈 LF로 맞춤) → 권한만 바뀌어도 다시 넣음 (테스트로 확인)
+- 테스트 14개 통과: 파서 5 (실제 문서 40개 전부), ingest 4 (멱등성, 수정·삭제 반영, 권한 변경 감지, 권한 상속 조인), 기존 5
+- 실제 실행: 문서 40 / 조각 202, 18.5초. 두 번째 실행은 그대로 40 (13ms). `ollama stop bge-m3`로 내림
+- 맛보기 검색 (권한 필터 + 코사인): DEV "연차 며칠 전" → pub-leave 제3조 0.665 / DEV "호텔 얼마" → pub-travel 제4조 / SALES 같은 질문 → sales-travel-special 제2조 0.693 / DEV "영업 목표" → 영업 문서 안 나오고 최고 0.493
+- 메모: `spring.ai.ollama.embedding.options.keep-alive: 1m`을 넣었는데 Ollama에는 기본 5분으로 남음 → 지금은 쓴 뒤 `ollama stop bge-m3`로 내림. 4일차에 원인 확인
+
 ## 3. Gemini가 한 것
 
 ### 단계 A (2026-11-23)
@@ -100,6 +110,7 @@
 - `docs/learn-notes.md`: React, TypeScript, Vite 절 (main 합칠 때 Claude 절과 충돌 → 두 쪽 다 살림)
 - api.md 질문 3개 → Claude가 v1.1로 답함 (로그아웃 API, 원문 보기 API 예정, 새로고침 순서)
 - Claude가 합친 뒤 확인: `npm ci`, `tsc -b`, `npm run build` 통과
+- 후속 (`c1f3f41`): 로그아웃 API 호출, 서버 꺼짐(네트워크 오류)이면 토큰 유지 + "다시 시도", 로그인 응답의 user 사용 → main `75fd145`
 
 ## 4. 결정 기록
 
@@ -113,6 +124,8 @@
 | 2026-11-24 | `pub-travel` 2박 이상 출장은 "대표 확인" | 사용자 |
 | 2026-11-24 | 평가셋 분리: 유형별 층화, 시드 `20261124`, 70/30 | Claude (orca-run.md 4장) |
 | 2026-11-24 | **Spring Boot 4.1.3 + Spring AI 2.0.1** (둘 다 정식판). Boot 4.2는 Spring AI가 마일스톤(2.1.0-M1)뿐이라 보류. start.spring.io 호환표로 확인 | Claude (plan.md 5장 "버전 호환 먼저 확인") |
+| 2026-11-24 | 조각 = 번호 붙은 절 하나. 임베딩 글 = "문서 제목 > 절 제목 + 본문". 저장·검색은 Spring AI VectorStore가 아니라 직접 SQL (권한 조인) | Claude |
+| 2026-11-24 | api.md v1.2: 로그아웃은 refresh 토큰만으로 (만료된 access 토큰이어도 204) | Claude (Gemini 질문) |
 | 2026-11-24 | api.md v1.1: 로그아웃 API 추가(6일차), 원문 보기 API 예정(7일차), 권한 없는 문서는 404로 "없음"과 같게 | Claude (Gemini 질문) |
 | 2026-11-24 | api.md: refresh 토큰은 응답 본문으로, 회전(매번 새로 발급). 화면은 access는 메모리, refresh는 sessionStorage | Claude |
 

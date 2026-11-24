@@ -13,7 +13,7 @@ import org.testcontainers.utility.DockerImageName;
  * {@code @ServiceConnection}이 컨테이너의 주소·포트·비밀번호를 스프링 설정에 자동으로 넣어 준다.
  */
 @TestConfiguration(proxyBeanMethods = false)
-class TestcontainersConfiguration {
+public class TestcontainersConfiguration {
 
     @Bean
     @ServiceConnection

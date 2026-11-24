@@ -37,6 +37,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.flywaydb:flyway-database-postgresql'
+	implementation 'org.springframework.ai:spring-ai-starter-model-ollama'   // 3일차: bge-m3 임베딩 (EmbeddingModel)
 	runtimeOnly 'org.postgresql:postgresql'
 	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
@@ -52,4 +53,14 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+}
+
+// 문서 넣기: ./gradlew ingest  (웹 서버 없이 켜서 data/docs를 DB에 넣고 끝남. Docker·Ollama가 켜져 있어야 함)
+tasks.register('ingest', org.springframework.boot.gradle.tasks.run.BootRun) {
+	group = 'application'
+	description = 'data/docs 문서를 조각내고 bge-m3로 임베딩해서 DB에 넣는다'
+	mainClass = 'com.moa.assistant.AssistantApplication'
+	classpath = sourceSets.main.runtimeClasspath
+	workingDir = projectDir
+	args '--app.ingest.run=true', '--spring.main.web-application-type=none'
 }

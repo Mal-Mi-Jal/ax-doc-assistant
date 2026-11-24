@@ -18,7 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 2일차 끝 기준: 앱이 진짜 Postgres(pgvector)·Redis에 붙고, Flyway가 테이블과 권한 규칙을 만들었는지. */
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, FakeEmbeddingConfiguration.class})
 @SpringBootTest
 class InfraConnectionTests {
 
