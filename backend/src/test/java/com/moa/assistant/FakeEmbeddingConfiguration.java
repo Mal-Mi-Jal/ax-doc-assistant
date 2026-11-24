@@ -47,7 +47,7 @@ public class FakeEmbeddingConfiguration {
             return vector(document.getText());
         }
 
-        static float[] vector(String text) {
+        public static float[] vector(String text) {
             Random r = new Random(text.hashCode());
             float[] v = new float[1024];
             for (int i = 0; i < v.length; i++) {

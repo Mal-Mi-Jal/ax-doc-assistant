@@ -2,7 +2,7 @@
 
 > 누가 무엇을 했고, 지금 어디까지 왔는지 적는 파일입니다. 자세한 규칙은 `docs/orca-run.md`, 설계는 `docs/plan.md`.
 > **고치는 규칙:** 이 파일은 Claude(조정자)만 관리합니다. Gemini는 작업이 끝나면 커밋하고 "무엇을 어디에 넣었는지"를 보고만 하며, 이 파일은 고치지 않습니다. Claude가 그 보고와 커밋을 확인해서 3장에 옮깁니다 (한 사람만 써서 합칠 때 충돌이 나지 않게).
-> 마지막 갱신: 2026-11-24 (3일차), Claude
+> 마지막 갱신: 2026-11-24 (4일차), Claude
 
 ## 1. 현재 위치 — 1일차 끝 ✅
 
@@ -13,7 +13,8 @@
 | B. 서로의 문서로 질문 쓰기 | ✅ main (`90c3819`) | Claude 50개, Gemini 50개 |
 | C. 검사 + 고치기 + 70/30 분리 | ✅ main | `tools/check_data.py` 오류 0건, `eval/questions.csv` 70 / `eval/holdout.csv` 30 |
 | 2일차 | ✅ | Claude: `docs/api.md` v1 ✅, `backend/` + `docker-compose.yml` ✅ (테스트 5개 통과, health db·redis UP) / Gemini: `frontend/` ✅ + api.md v1.1 반영 (`c1f3f41`) |
-| 3일차 | 🔄 진행 중 | Claude: ingest ✅ (문서 40 / 조각 202, bge-m3, 테스트 14개) / Gemini: Vitest + 문서 보기 화면(mock) |
+| 3일차 | ✅ | Claude: ingest (문서 40 / 조각 202, bge-m3) / Gemini: Vitest 10개 + 문서 보기 화면(mock), main `d7b3d2c` |
+| 4일차 | 🔄 진행 중 | Claude: 하이브리드 검색 + 유출 테스트 ✅ (테스트 26개, 유출 0, 1위 정답 90%) / Gemini: 유출 시험 질문 40개 + 백엔드 교차 검토 |
 
 브랜치: Claude = `Mal-Mi-Jal/ax`, Gemini = `Mal-Mi-Jal/gemini-part`. 원격 저장소는 없고, push하지 않음.
 
@@ -81,7 +82,26 @@
 - 테스트 14개 통과: 파서 5 (실제 문서 40개 전부), ingest 4 (멱등성, 수정·삭제 반영, 권한 변경 감지, 권한 상속 조인), 기존 5
 - 실제 실행: 문서 40 / 조각 202, 18.5초. 두 번째 실행은 그대로 40 (13ms). `ollama stop bge-m3`로 내림
 - 맛보기 검색 (권한 필터 + 코사인): DEV "연차 며칠 전" → pub-leave 제3조 0.665 / DEV "호텔 얼마" → pub-travel 제4조 / SALES 같은 질문 → sales-travel-special 제2조 0.693 / DEV "영업 목표" → 영업 문서 안 나오고 최고 0.493
-- 메모: `spring.ai.ollama.embedding.options.keep-alive: 1m`을 넣었는데 Ollama에는 기본 5분으로 남음 → 지금은 쓴 뒤 `ollama stop bge-m3`로 내림. 4일차에 원인 확인
+- 메모: `spring.ai.ollama.embedding.options.keep-alive: 1m`을 넣었는데 Ollama에는 기본 5분으로 남음 → 4일차에 `OllamaModelUnloader`로 작업 끝에 직접 내리게 함
+
+### 4일차 (2026-11-24)
+- `search/`: `AccessScope`(권한 조건 SQL **한 곳**), `KeywordTokenizer`(한글 bigram + 영문 코드 통째로 + 제N조), `SearchService`(벡터 / 키워드 IDF 합 / RRF 하이브리드, 폐지 문서 INCLUDE·PENALIZE·EXCLUDE)
+- `V2__keyword_tokens.sql`: `chunks.search_tokens text[]` + GIN 인덱스, 해시를 비워 다시 ingest
+- 벡터 검색에 `SET LOCAL hnsw.iterative_scan = strict_order` (권한 필터 때문에 결과가 k개보다 모자라는 것 방지)
+- `OllamaModelUnloader`: ingest·평가가 끝나면 bge-m3를 `keep_alive: 0`으로 바로 내림 (Spring AI keep-alive 설정이 요청에 안 실리는 문제 우회)
+- 유출 테스트 `LeakTests`: 남의 부서 조각 본문을 그대로 질문으로 (약 3,000번 검색), 평가셋 70 + Gemini 유출 시험 질문(있으면), 제품 코드 직접 검색, 결과가 k개 미만으로 줄지 않음, EXCLUDE면 폐지 문서 없음 → **유출 0**
+- 평가 `./gradlew evalSearch` → `eval/reports/search-2026-11-24.md` (튜닝용 70개만, holdout 이름이면 코드가 거부)
+
+| 방식 / 폐지 문서 | 재현율@5 | 1위 정답 | MRR@5 | 폐지 섞임 (retired 6) | 유출 |
+|---|---|---|---|---|---|
+| 벡터 / 포함 | 99.0% | 84.0% | 0.915 | 6/6 | 0 |
+| 키워드 / 포함 | 98.0% | 78.0% | 0.866 | 6/6 | 0 |
+| 하이브리드 / 포함 | 100% | 82.0% | 0.898 | 6/6 | 0 |
+| 하이브리드 / 감점 | 100% | 88.0% | 0.937 | 1/6 | 0 |
+| **하이브리드 / 제외 (기본값)** | **100%** | **90.0%** | **0.947** | **0/6** | **0** |
+| 벡터 / 제외 | 99.0% | 90.0% | 0.950 | 0/6 | 0 |
+
+- 1위 벡터 유사도: 답 있는 질문 최소 0.533 / 답 없는 질문 최대 0.699 → 겹침. 5일차 "모름"은 기준값 하나로 안 됨
 
 ## 3. Gemini가 한 것
 
@@ -112,6 +132,11 @@
 - Claude가 합친 뒤 확인: `npm ci`, `tsc -b`, `npm run build` 통과
 - 후속 (`c1f3f41`): 로그아웃 API 호출, 서버 꺼짐(네트워크 오류)이면 토큰 유지 + "다시 시도", 로그인 응답의 user 사용 → main `75fd145`
 
+### 3일차 (2026-11-24, 커밋 `1b3fa4d`)
+- Vitest 10개: refresh 한 번만, 세션 복구(토큰 없음 / 401 / 네트워크 오류), 로그아웃 실패해도 토큰 삭제, mock 권한
+- 문서 보기 화면(mock): 출처 칩 → 해당 절로 스크롤, 폐지 표시, 권한 없는 문서 = 404
+- Claude 확인: mock 문서 6개 33개 절이 DB `chunks.content`와 **한 글자도 다르지 않음** (hr-meeting-2026-09의 "개요" 절만 mock에 없음 — 문제 아님)
+
 ## 4. 결정 기록
 
 | 날짜 | 결정 | 누가 |
@@ -124,6 +149,8 @@
 | 2026-11-24 | `pub-travel` 2박 이상 출장은 "대표 확인" | 사용자 |
 | 2026-11-24 | 평가셋 분리: 유형별 층화, 시드 `20261124`, 70/30 | Claude (orca-run.md 4장) |
 | 2026-11-24 | **Spring Boot 4.1.3 + Spring AI 2.0.1** (둘 다 정식판). Boot 4.2는 Spring AI가 마일스톤(2.1.0-M1)뿐이라 보류. start.spring.io 호환표로 확인 | Claude (plan.md 5장 "버전 호환 먼저 확인") |
+| 2026-11-24 | 검색 기본값 = **하이브리드 + 폐지 문서 제외**. 폐지 포함이면 retired 질문 6/6에서 옛 규정이 같이 넘어감. 하이브리드는 이 평가셋에선 벡터만과 같은 90%지만 코드·조문 번호 안전장치로 유지 (9일차 다시 봄) | Claude (평가 숫자) |
+| 2026-11-24 | api.md v1.3: 원문 보기 content는 마크다운 원문 그대로 | Claude (Gemini 질문) |
 | 2026-11-24 | 조각 = 번호 붙은 절 하나. 임베딩 글 = "문서 제목 > 절 제목 + 본문". 저장·검색은 Spring AI VectorStore가 아니라 직접 SQL (권한 조인) | Claude |
 | 2026-11-24 | api.md v1.2: 로그아웃은 refresh 토큰만으로 (만료된 access 토큰이어도 204) | Claude (Gemini 질문) |
 | 2026-11-24 | api.md v1.1: 로그아웃 API 추가(6일차), 원문 보기 API 예정(7일차), 권한 없는 문서는 404로 "없음"과 같게 | Claude (Gemini 질문) |

@@ -64,3 +64,13 @@ tasks.register('ingest', org.springframework.boot.gradle.tasks.run.BootRun) {
 	workingDir = projectDir
 	args '--app.ingest.run=true', '--spring.main.web-application-type=none'
 }
+
+// 검색 평가: ./gradlew evalSearch  (튜닝용 eval/questions.csv만. 결과는 eval/reports/search-<날짜>.md)
+tasks.register('evalSearch', org.springframework.boot.gradle.tasks.run.BootRun) {
+	group = 'verification'
+	description = '튜닝용 평가셋으로 검색 방식별 재현율@5와 유출 건수를 잰다'
+	mainClass = 'com.moa.assistant.AssistantApplication'
+	classpath = sourceSets.main.runtimeClasspath
+	workingDir = projectDir
+	args '--app.eval.run=search', '--spring.main.web-application-type=none'
+}

@@ -20,6 +20,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.moa.assistant.search.KeywordTokenizer;
+
 /**
  * data/docs 아래 md 문서를 조각내고 임베딩해서 documents / chunks 테이블에 넣는다 (plan.md 8장 3일차).
  * <ul>
@@ -124,16 +126,18 @@ public class IngestService {
         List<Object[]> rows = new ArrayList<>();
         for (int i = 0; i < chunks.size(); i++) {
             DocumentChunk c = chunks.get(i);
-            rows.add(new Object[] {doc.id(), c.index(), c.section(), c.content(), toVectorLiteral(vectors.get(i))});
+            // 키워드 토큰: 임베딩과 같은 글(문서 제목 > 절 제목 + 본문)에서 만든다 → "휴가 규정"으로 찾아도 걸림
+            String tokens = KeywordTokenizer.toPgArray(KeywordTokenizer.tokenize(c.embeddingText(doc.title())));
+            rows.add(new Object[] {doc.id(), c.index(), c.section(), c.content(), toVectorLiteral(vectors.get(i)), tokens});
         }
         jdbc.batchUpdate("""
-                INSERT INTO chunks (document_id, chunk_index, section, content, embedding)
-                VALUES (?, ?, ?, ?, ?::vector)
+                INSERT INTO chunks (document_id, chunk_index, section, content, embedding, search_tokens)
+                VALUES (?, ?, ?, ?, ?::vector, ?::text[])
                 """, rows);
     }
 
     /** float[] → pgvector 문자열 '[0.1,0.2,…]' (별도 pgvector 자바 라이브러리 없이 ::vector로 변환) */
-    static String toVectorLiteral(float[] v) {
+    public static String toVectorLiteral(float[] v) {
         StringBuilder sb = new StringBuilder(v.length * 10).append('[');
         for (int i = 0; i < v.length; i++) {
             if (i > 0) {
