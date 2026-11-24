@@ -1,4 +1,4 @@
-# API 약속 (화면 ↔ 서버) — v1.1
+# API 약속 (화면 ↔ 서버) — v1.2
 
 > 2026-11-24, Claude 작성. 화면(`frontend/`, Gemini)과 서버(`backend/`, Claude)가 이 문서 하나만 보고 따로 만든 뒤 붙입니다.
 > **바꿀 때:** Claude가 이 파일을 고치고 버전을 올린 뒤 Gemini에게 알립니다. Gemini는 읽기만 합니다 (orca-run.md 2장).
@@ -70,13 +70,15 @@
 
 ## 2-1. 로그아웃 — `POST /api/auth/logout` (v1.1 추가, 서버 구현 6일차)
 
-요청 (헤더에 access 토큰, 본문에 refresh 토큰)
+요청 (본문에 refresh 토큰. **access 토큰은 필요 없음**)
 ```json
 { "refreshToken": "eyJ..." }
 ```
 
 응답 204 (본문 없음)
-- 서버는 그 refresh 토큰을 폐기 목록(Redis, 토큰의 남은 수명만큼 만료)에 넣어 다시 못 쓰게 함
+- **`Authorization` 헤더는 보지 않음.** access 토큰(15분)이 만료된 뒤 로그아웃해도 막히지 않게 하려고. 화면이 헤더를 붙여 보내도 무시됨
+- 서버는 본문의 refresh 토큰 서명과 `type=refresh`만 확인하고, 그 토큰을 폐기 목록(Redis, 토큰의 남은 수명만큼 만료)에 넣어 다시 못 쓰게 함
+- 서버 구현 메모 (6일차): `/api/auth/**`(login, refresh, logout)는 인증 없이 들어오는 경로이고, JWT 필터가 이 경로에서는 헤더 검사를 건너뜀 (만료된 헤더 때문에 401이 먼저 나가지 않게). 테스트: 만료된 access 토큰을 붙인 logout → 204, 그 refresh 토큰으로 refresh → 401 `INVALID_TOKEN`
 - 이미 만료됐거나 모르는 토큰이어도 204 (몇 번을 불러도 같은 결과)
 - 화면: 이 API를 부르고, **성공·실패와 관계없이** 메모리의 access 토큰과 sessionStorage의 refresh 토큰을 지운 뒤 로그인 화면으로
 - mock: 항상 204
@@ -209,3 +211,4 @@ access 토큰은 메모리에만 있으므로 새로고침하면 사라지고, s
 |---|---|---|
 | v1 | 2026-11-24 | 처음 작성 |
 | v1.1 | 2026-11-24 | Gemini 질문 반영: 로그아웃 API(2-1), 새로고침 순서(3-1), refresh 동시에 하나만 규칙, 원문 보기 API 예정(4-5), 404 `NOT_FOUND` |
+| v1.2 | 2026-11-24 | Gemini 질문 반영: 로그아웃은 access 토큰 없이 refresh 토큰만으로 처리, `/api/auth/**`는 JWT 필터가 헤더 검사를 건너뜀 (2-1) |
