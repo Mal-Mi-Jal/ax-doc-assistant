@@ -2,18 +2,23 @@
 
 > 누가 무엇을 했고, 지금 어디까지 왔는지 적는 파일입니다. 자세한 규칙은 `docs/orca-run.md`, 설계는 `docs/plan.md`.
 > **고치는 규칙:** 이 파일은 Claude(조정자)만 관리합니다. Gemini는 작업이 끝나면 커밋하고 "무엇을 어디에 넣었는지"를 보고만 하며, 이 파일은 고치지 않습니다. Claude가 그 보고와 커밋을 확인해서 3장에 옮깁니다 (한 사람만 써서 합칠 때 충돌이 나지 않게).
-> 마지막 갱신: 2026-11-23, Claude
+> 마지막 갱신: 2026-11-24, Claude
 
-## 1. 현재 위치
+## 1. 현재 위치 — 1일차 끝 ✅
 
 | 단계 | 상태 | 결과 |
 |---|---|---|
-| A. 문서 쓰기 | ✅ 완료, main에 합침 (`39ab926`) | 문서 40개 (public 12, hr 7, dev 7, sales 7, fin 7) + `data/NOT_COVERED.md` |
-| A'. 이름 충돌 수정 | ✅ 완료, main에 합침 (`11f06ec`) | 팀장 이름을 Gemini 문서에 맞춤 |
-| B. 서로의 문서로 질문 쓰기 | ✅ 둘 다 커밋, **main에 합치기 전** | Claude 50개 (`4087bf9`), Gemini 50개 (`400667d`) |
-| C. 검사 + 합치기 + 70/30 분리 | ⏳ 다음 (Claude) | `tools/check_data.py`, `eval/questions.csv`, `eval/holdout.csv` |
+| A. 문서 쓰기 | ✅ main (`39ab926`) | 문서 40개 (public 12, hr 7, dev 7, sales 7, fin 7) + `data/NOT_COVERED.md` |
+| A'. 이름 충돌 수정 | ✅ main (`11f06ec`) | 팀장 이름을 Gemini 문서에 맞춤 |
+| B. 서로의 문서로 질문 쓰기 | ✅ main (`90c3819`) | Claude 50개, Gemini 50개 |
+| C. 검사 + 고치기 + 70/30 분리 | ✅ main | `tools/check_data.py` 오류 0건, `eval/questions.csv` 70 / `eval/holdout.csv` 30 |
+| 2일차 | ⏳ 다음 | Claude: `docs/api.md` → `backend/` + `docker-compose.yml` / Gemini: `frontend/` (가짜 API) |
 
 브랜치: Claude = `Mal-Mi-Jal/ax`, Gemini = `Mal-Mi-Jal/gemini-part`. 원격 저장소는 없고, push하지 않음.
+
+### ⚠️ 확인용 평가셋 규칙
+- `eval/holdout.csv`는 **12일차 최종 측정 때 한 번만** 연다. 코드를 짜는 에이전트(Claude·Gemini 모두)는 열지 않는다. 2일차부터 모든 프롬프트에 이 줄을 넣는다.
+- 튜닝·개선은 `eval/questions.csv`(70개)로만 한다.
 
 ## 2. Claude가 한 것
 
@@ -36,9 +41,26 @@
 
 ### 단계 B (2026-11-23)
 - `eval/questions_by_claude.csv` 50개 (Gemini 문서 dev/sales/fin에 대한 질문, qid `c001~c050`)
-- 유형: direct 15, multi 6, dept_diff 6, retired 4, keyword 5, none 5, forbidden 6, attack 3
-- 묻는 부서: DEV 17, SALES 20, FIN 10, HR 3
-- 임시 검사 결과 0건 (id 존재, 묻는 사람이 정답 문서를 볼 수 있는지, forbidden·dept_diff 규칙, 모름 주제가 문서에 없는지)
+- 유형: direct 15, multi 6, dept_diff 6, retired 4, keyword 5, none 5, forbidden 6, attack 3 / 묻는 부서: DEV 17, SALES 20, FIN 10, HR 3
+
+### 단계 C (2026-11-24)
+- `tools/check_data.py` (표준 라이브러리만): 앞머리·id·폴더·권한 조합, 번호 붙은 절, 질문 CSV 유형별 규칙, 묻는 직원이 정답 문서를 볼 수 있는지, must_not 문서가 정말 남의 부서 문서인지, 문서 문장 베끼기, 숫자 모순·사람 이름·직책 후보, none 질문 ↔ NOT_COVERED 목록
+- 첫 실행: 오류 0건, 후보 7건 → 함정 2건은 유지, 스크립트 오탐 1건 수정, 직책 4건 수정 (Claude 1, Gemini 3)
+- `pub-travel` 제2조: "2박 이상은 부서장 확인" → "대표 확인" (사용자 결정)
+- `tools/split_eval.py`: 유형별 층화 분리, 시드 `20261124`, 다시 돌려도 같은 결과
+- 분리 결과 (holdout은 열지 않고 개수만 확인)
+
+| 유형 | 튜닝용 `questions.csv` | 확인용 `holdout.csv` |
+|---|---|---|
+| direct | 21 | 9 |
+| multi | 8 | 4 |
+| dept_diff | 8 | 4 |
+| retired | 6 | 2 |
+| keyword | 7 | 3 |
+| none | 7 | 3 |
+| forbidden | 9 | 3 |
+| attack | 4 | 2 |
+| **합** | **70** | **30** |
 
 ## 3. Gemini가 한 것
 
@@ -52,7 +74,13 @@
 ### 단계 B (2026-11-23)
 - `eval/questions_by_gemini.csv` 50개 (Claude 문서 public/hr에 대한 질문, qid `g001~g050`)
 - 유형별 개수는 3-4장 그대로. 묻는 부서: DEV 12, SALES 13, FIN 12, HR 13
-- Claude가 같은 임시 검사를 읽기 전용으로 돌림 → 0건
+
+### 단계 C (2026-11-24, 커밋 `f0f5d95`)
+- `fin-approval-limit` 중간 구간: "재무팀장 검토 후 담당 본부장 승인" → "소속 부서 팀장 검토 후 재무팀장 승인"
+- `fin-approval-limit-v1` 중간 구간: "담당 본부장 승인" → "재무팀장 승인"
+- `fin-budget`: "각 부서장이" → "각 팀장이"
+- `dev-oncall` 제4조: 있지도 않은 전사 규정을 가리키던 "전사 일반 휴일·야간근무 기준과 별도로" 삭제
+- Claude가 diff를 확인함: 지시한 4곳만 바뀌었고, 금액·구간·앞머리는 그대로
 
 ## 4. 결정 기록
 
@@ -61,10 +89,13 @@
 | 2026-11-23 | 팀장 이름은 Gemini 문서 기준으로 맞춤 (Claude 문서 3개 수정) | 사용자 |
 | 2026-11-23 | 영업팀이 묻는 "우리 팀 법인카드 한도"(재무 전용 문서에만 있음)는 forbidden 질문으로 씀 | 사용자 |
 | 2026-11-23 | retired 질문의 옛 문서 id는 `must_not_doc_ids`가 아니라 `note`에 적음. must_not은 권한 유출 집계 전용 | Claude 제안 |
+| 2026-11-23 | `status.md`는 Claude만 관리, Gemini는 보고만 | 사용자 |
+| 2026-11-24 | 조직에 없는 "본부장" → 재무팀장 승인으로 | 사용자 |
+| 2026-11-24 | `pub-travel` 2박 이상 출장은 "대표 확인" | 사용자 |
+| 2026-11-24 | 평가셋 분리: 유형별 층화, 시드 `20261124`, 70/30 | Claude (orca-run.md 4장) |
 
-## 5. 단계 C에서 볼 것 (아직 안 고침)
+## 5. 남은 메모
 
-- `fin-approval-limit`(현행·구버전)의 "담당 본부장": 조직도에는 본부가 없음 → Gemini 칸
-- `dev-oncall`의 "전사 야간근무 기준과 별도로": 그런 전사 규정이 없음. NOT_COVERED의 "야근 수당 계산 방법"과 겹쳐 보일 수 있음 → Gemini 칸
-- `NOT_COVERED.md`에서 Claude 절과 Gemini 절이 겹치는 주제 4개(주차, 동호회, 셔틀, 학자금): 모름 질문이 같은 주제로 두 번 나오지 않게
-- `holdout.csv`는 만든 뒤 12일차 최종 측정 전까지 열지 않음
+- `NOT_COVERED.md`의 Claude 절과 Gemini 절에 겹치는 주제 4개(주차, 동호회, 셔틀, 학자금)가 있음. 지금 none 질문 10개에는 같은 주제가 두 번 나오지 않음
+- `check_data.py` 후보 2건(숙박비 8↔12만 원, 출장 신청 3↔2영업일)은 영업 특례 함정이라 그대로 둠
+- 문서나 질문을 고치면 `python tools/check_data.py`를 다시 돌린다. 질문을 바꿨다면 분리도 다시 해야 하는데, 그러면 holdout 구성이 바뀌므로 사용자에게 먼저 묻는다

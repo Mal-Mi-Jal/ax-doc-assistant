@@ -73,3 +73,5 @@ docker-compose.yml    Postgres(pgvector) + Redis (+ 앱)
 |---|---|---|---|
 | 2026-11-20 | 폴더, 설계 문서(`docs/plan.md`), 이 파일. 공고 비교로 빈 곳 정리 (React·TS, AX RAG, Redis, 배포·운영) | 코드 없음 | 4장 결정 받음. 1일차(11-21): 가상 문서 + 평가셋 먼저 (Docker 필요 없음). 사용자는 Docker Desktop 설치 |
 | 2026-11-23 | 11-21·22는 지원으로 시작 못 함. Orca로 Claude Code + Gemini CLI 병행하기로 → `docs/orca-run.md`, `GEMINI.md`, git 저장소(main) 생성 | 문서·평가셋 아직 없음. Gemini CLI·Orca 설치 전 | Orca에서 1일차 단계 A부터 (orca-run.md 6장 프롬프트) |
+| 2026-11-23 | (Orca) 단계 A: 문서 40개 + `NOT_COVERED.md`, main에 합침. 팀장 이름 충돌 수정. 단계 B: 질문 Claude 50 + Gemini 50. 현황은 `docs/status.md` (Claude 관리) | — | 단계 C |
+| 2026-11-24 | 단계 C: `tools/check_data.py` 오류 0건 (직책 4곳 수정), `tools/split_eval.py`로 `eval/questions.csv` 70 / `eval/holdout.csv` 30 (유형별 층화, 시드 20261124). **1일차 끝** | 1일차가 계획보다 3일 늦게 끝남 (예정 11-21 → 실제 11-24) | 2일차: `docs/api.md` 먼저 → backend + docker-compose / Gemini frontend. 범위가 밀리면 plan.md 8장 순서로 줄이기 |
