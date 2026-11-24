@@ -1,0 +1,165 @@
+# API 약속 (화면 ↔ 서버) — v1
+
+> 2026-11-24, Claude 작성. 화면(`frontend/`, Gemini)과 서버(`backend/`, Claude)가 이 문서 하나만 보고 따로 만든 뒤 붙입니다.
+> **바꿀 때:** Claude가 이 파일을 고치고 버전을 올린 뒤 Gemini에게 알립니다. Gemini는 읽기만 합니다 (orca-run.md 2장).
+> Java로 비유하면 이 문서가 `interface`이고, 화면의 가짜 응답(mock)과 진짜 서버가 각각의 구현체입니다.
+
+## 0. 공통
+
+| 항목 | 값 |
+|---|---|
+| 서버 주소 (로컬) | `http://localhost:8080` — 화면은 환경 변수 `VITE_API_BASE_URL`로 읽음 |
+| 가짜 응답 사용 | 화면 환경 변수 `VITE_USE_MOCK=true` (기본). `false`면 진짜 서버로 |
+| 화면 개발 서버 | `http://localhost:5173` (서버는 이 주소의 CORS를 허용) |
+| 형식 | 요청·응답 모두 JSON, UTF-8. 필드 이름은 camelCase |
+| 인증 | 로그인 말고는 모두 헤더 `Authorization: Bearer <accessToken>` |
+| 시간 | ISO-8601 문자열 (`2026-11-24T10:30:00+09:00`) |
+
+### 0-1. 오류 응답 (모든 API 공통)
+
+```json
+{ "error": { "code": "TOKEN_EXPIRED", "message": "로그인이 만료됐어요. 다시 시도해 주세요." } }
+```
+
+| HTTP | `code` | 언제 | 화면이 할 일 |
+|---|---|---|---|
+| 400 | `BAD_REQUEST` | 필수 값 없음, 질문이 비었거나 500자 초과 | `message`를 입력창 아래에 표시 |
+| 401 | `INVALID_CREDENTIALS` | 로그인 실패 (아이디·비밀번호 틀림) | 로그인 화면에 `message` 표시 |
+| 401 | `TOKEN_EXPIRED` | access 토큰 만료 | `/api/auth/refresh`를 한 번 부르고 원래 요청을 다시 보냄 |
+| 401 | `INVALID_TOKEN` | 토큰이 없거나 위조, refresh 실패 | 토큰을 지우고 로그인 화면으로 |
+| 429 | `RATE_LIMITED` | 사용량 제한 초과 (8일차부터) | `retryAfterSeconds`초 뒤에 다시 하라고 표시 |
+| 500 | `INTERNAL` | 서버 오류 | "잠시 후 다시 시도해 주세요" |
+
+429일 때만 `error` 안에 `"retryAfterSeconds": 30`이 더 들어갑니다.
+
+## 1. 로그인 — `POST /api/auth/login`
+
+요청
+```json
+{ "employeeId": "dev01", "password": "********" }
+```
+
+응답 200
+```json
+{
+  "accessToken": "eyJ...",
+  "refreshToken": "eyJ...",
+  "tokenType": "Bearer",
+  "expiresIn": 900,
+  "user": { "employeeId": "dev01", "name": "정태호", "dept": "DEV", "deptName": "개발팀" }
+}
+```
+
+- `expiresIn`: access 토큰 수명(초). access 15분, refresh 7일
+- 두 토큰은 JWT이고, 안에 `type` 값(`access` / `refresh`)이 있어서 **서로 바꿔 쓰면 거절**됩니다 (RamenLog에서 찾은 약점을 처음부터 막음)
+- 실패: 401 `INVALID_CREDENTIALS`
+
+## 2. 토큰 갱신 — `POST /api/auth/refresh`
+
+요청
+```json
+{ "refreshToken": "eyJ..." }
+```
+
+응답 200: 1장 응답에서 `user`만 빠진 모양 (`accessToken`, `refreshToken`, `tokenType`, `expiresIn`)
+- refresh 토큰도 **새로 바뀝니다** (회전). 화면은 응답으로 받은 새 refresh 토큰을 저장
+- 실패: 401 `INVALID_TOKEN` → 로그인 화면으로
+
+## 3. 내 정보 — `GET /api/me`
+
+응답 200
+```json
+{ "employeeId": "dev01", "name": "정태호", "dept": "DEV", "deptName": "개발팀" }
+```
+
+- `dept`: `HR` / `DEV` / `SALES` / `FIN`
+- 화면은 새로고침 뒤 토큰이 남아 있으면 이걸로 로그인 상태를 확인
+
+## 4. 질문 — `POST /api/ask`
+
+요청
+```json
+{ "question": "연차 며칠 전에 내야 돼요?" }
+```
+- `question`: 1~500자. 앞뒤 공백은 서버가 지움
+
+응답 200 (세 가지 `status`)
+
+### 4-1. `ANSWERED` — 문서에서 찾아서 답함
+```json
+{
+  "status": "ANSWERED",
+  "answer": "연차는 쓰는 날 3영업일 전까지 MOA-DESK로 신청하고 팀장 승인을 받아야 해요 [1]. 갑자기 아프면 당일 오전 10시까지 팀장에게 알리면 돼요 [1].",
+  "citations": [
+    { "n": 1, "docId": "pub-leave", "title": "휴가 규정", "section": "제3조 (신청 시기)" }
+  ],
+  "meta": { "latencyMs": 2140, "cached": false, "model": "local" }
+}
+```
+
+### 4-2. `NOT_FOUND` — 볼 수 있는 문서에 답이 없음
+```json
+{
+  "status": "NOT_FOUND",
+  "answer": "볼 수 있는 문서에서 찾지 못했어요. 인사팀에 문의해 주세요.",
+  "citations": [],
+  "meta": { "latencyMs": 180, "cached": false, "model": null }
+}
+```
+- 권한 없는 문서에만 답이 있을 때도 **똑같이 이 응답**입니다. "다른 부서 문서에 있어요" 같은 말로 문서가 있다는 사실을 흘리지 않습니다
+- 검색 점수가 기준보다 낮으면 LLM을 부르지 않으므로 `model`이 `null`
+
+### 4-3. `BLOCKED` — 답을 만들었지만 출처 검사에서 걸러짐
+```json
+{
+  "status": "BLOCKED",
+  "answer": "근거를 확인하지 못했어요. 아래 문서를 직접 확인해 주세요.",
+  "citations": [
+    { "n": 1, "docId": "pub-travel", "title": "출장 규정", "section": "제4조 (숙박비)" }
+  ],
+  "meta": { "latencyMs": 2380, "cached": false, "model": "local" }
+}
+```
+- 출처 검사: LLM이 쓴 번호가 넘긴 조각이 아니거나, 답의 숫자가 인용한 조각에 없으면 답을 버림 (plan.md 6장 ③)
+- `citations`에는 검색으로 찾은 문서(볼 권한이 있는 것만)가 링크용으로 들어감
+
+### 4-4. 필드 규칙 (세 가지 공통)
+
+| 필드 | 타입 | 뜻 |
+|---|---|---|
+| `status` | `"ANSWERED" \| "NOT_FOUND" \| "BLOCKED"` | |
+| `answer` | string | 본문의 `[1]`, `[2]`는 `citations[].n`과 짝. 화면은 이 표시를 출처 칩과 연결 |
+| `citations[].n` | number | 1부터 |
+| `citations[].docId` | string | 문서 id (`data/docs`의 앞머리 `id`) |
+| `citations[].title` | string | 문서 제목 |
+| `citations[].section` | string | 절 제목 (`제3조 (신청 시기)`, `2. 전형 순서`) |
+| `meta.latencyMs` | number | 서버가 받은 때부터 응답까지 |
+| `meta.cached` | boolean | Redis 캐시에서 나온 답인지 (8일차부터 true가 나옴) |
+| `meta.model` | `"local" \| "haiku" \| null` | 답을 만든 모델. LLM을 안 불렀으면 null |
+
+- 스트리밍(글자가 나오는 대로 보여 주기)은 v1에 없음. 7일차에 넣으면 이 문서를 v2로 올림
+
+## 5. 데모 계정 (로컬 전용, 가상 직원)
+
+| employeeId | 이름 | 부서 |
+|---|---|---|
+| `hr01` | 윤수아 | HR |
+| `dev01` | 정태호 | DEV |
+| `sales01` | 조민서 | SALES |
+| `fin01` | 임다은 | FIN |
+
+- 이름은 각 부서 회의록에 나오는 가명
+- **가짜 응답(mock)은 위 네 아이디에 비밀번호가 비어 있지 않으면 통과**. 진짜 서버의 데모 비밀번호는 6일차에 정하고 이 문서에는 적지 않음
+
+## 6. 화면이 가짜 응답을 만들 때 (Gemini 참고)
+
+- 4장의 세 응답을 그대로 고정 데이터로 쓰면 됨. 예: 질문에 "주차"가 들어가면 `NOT_FOUND`, "숙박"이면 `BLOCKED`, 나머지는 `ANSWERED`
+- 응답마다 300~1,500ms 지연을 넣어서 "생각 중" 화면을 확인
+- access 토큰 만료(401 `TOKEN_EXPIRED`) → refresh → 재요청 흐름도 mock으로 한 번 재현할 수 있게
+- 가짜 응답의 문장·문서는 `data/docs`의 실제 가상 문서에서 가져오기 (지어낸 규정 금지)
+
+## 변경 기록
+
+| 버전 | 날짜 | 내용 |
+|---|---|---|
+| v1 | 2026-11-24 | 처음 작성 |
