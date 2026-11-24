@@ -139,3 +139,18 @@
   - `import.meta.env.VITE_USE_MOCK` : `.env` 파일에서 환경 변수 읽기
 - **이 프로젝트의 어디에**: `frontend/vite.config.ts`, `frontend/package.json`, `frontend/.env.example`, `frontend/src/api/client.ts`.
 - **흔한 실수**: 환경 변수 이름 앞에 `VITE_` 접두어를 빼면 보안상 브라우저 코드(`import.meta.env`)에 노출되지 않아 `undefined`가 됩니다. 반대로 비밀 키는 절대 `VITE_`로 넣으면 안 됩니다(브라우저 번들에 그대로 포함됨).
+
+---
+
+## Vitest (3일차, 2026-11-24, Gemini)
+
+- **한 줄**: Vite 프로젝트에서 TypeScript 코드를 브라우저 없이 아주 빠르게 단위 테스트하는 테스트 프레임워크.
+- **비유**: Java의 **JUnit 5 + Mockito**와 똑같은 역할이에요. `describe`가 테스트 클래스, `it`이 `@Test` 메서드, `expect`가 `assertThat`, `vi.fn()`이 `mock()`에 해당합니다.
+- **왜 여기서**: 토큰 동시 갱신 1회 규칙(`inFlightRefresh`), 새로고침 시 401 vs 네트워크 오류 분기, 부서 권한 격리(타 부서 문서 404)처럼 눈으로 매번 눌러 보기 힘든 핵심 규칙을 코드로 자동 검증하기 위해 써요.
+- **기본 문법·명령 4가지**:
+  - `describe('이름', () => { it('동작', async () => { ... }) })` : 테스트 묶음과 개별 테스트 정의
+  - `expect(값).toBe(기대값)` / `await expect(promise).rejects.toMatchObject({ status: 404 })` : 결과·예외 검증
+  - `const mockFn = vi.fn()` / `expect(mockFn).toHaveBeenCalledTimes(1)` : 가짜 함수 생성 및 호출 횟수 확인
+  - `npm test` (`vitest run`) : `frontend/` 폴더에서 전체 테스트를 한 번 실행하고 종료
+- **이 프로젝트의 어디에**: `frontend/package.json`(`vitest` devDependency 및 `test` 스크립트), `frontend/src/api/client.test.ts`(가짜 `ApiClient`를 주입한 토큰·권한 단위 테스트).
+- **흔한 실수**: 브라우저 전용 객체(`window.sessionStorage`)에 직접 묶인 코드를 테스트하려다 Node 환경에서 실패하거나, 테스트끼리 전역 상태를 공유해 순서에 따라 결과가 흔들립니다. `createAuthSessionClient(fakeApi, memoryStore)`처럼 의존성을 인자로 주입할 수 있게 나누면 테스트가 깔끔해집니다.

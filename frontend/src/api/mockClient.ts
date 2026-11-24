@@ -1,8 +1,10 @@
+import { MOCK_DOCUMENTS } from './mockDocs'
 import {
   ApiError,
   type ApiClient,
   type AskRequest,
   type AskResponse,
+  type DocumentResponse,
   type LoginRequest,
   type LoginResponse,
   type RefreshRequest,
@@ -19,13 +21,18 @@ export const DEMO_USERS: Record<string, User> = {
 
 const ACCESS_EXPIRES_IN = 900
 
+export interface MockApiClientOptions {
+  disableDelay?: boolean
+}
+
 function randomDelayMs(): number {
   return 300 + Math.floor(Math.random() * 1201)
 }
 
 function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve()
   return new Promise((resolve) => {
-    window.setTimeout(resolve, ms)
+    setTimeout(resolve, ms)
   })
 }
 
@@ -157,8 +164,14 @@ function buildMockAskResponse(question: string, user: User, latencyMs: number): 
 }
 
 export class MockApiClient implements ApiClient {
+  private readonly disableDelay: boolean
+
+  constructor(options: MockApiClientOptions = {}) {
+    this.disableDelay = options.disableDelay ?? false
+  }
+
   async login(request: LoginRequest): Promise<LoginResponse> {
-    await sleep(300)
+    if (!this.disableDelay) await sleep(300)
     const employeeId = request.employeeId.trim()
     const password = request.password.trim()
 
@@ -186,7 +199,7 @@ export class MockApiClient implements ApiClient {
   }
 
   async refresh(request: RefreshRequest): Promise<RefreshResponse> {
-    await sleep(250)
+    if (!this.disableDelay) await sleep(250)
     const parsed = parseMockToken(request.refreshToken)
     if (!parsed || parsed.type !== 'refresh') {
       throw new ApiError(401, 'INVALID_TOKEN', '갱신 토큰이 유효하지 않아요. 다시 로그인해 주세요.')
@@ -202,12 +215,12 @@ export class MockApiClient implements ApiClient {
   }
 
   async logout(_refreshToken: string, _accessToken: string | null): Promise<void> {
-    await sleep(150)
+    if (!this.disableDelay) await sleep(150)
     // api.md 2-1: mock은 항상 204(본문 없음)와 동일하게 성공 반환
   }
 
   async me(accessToken: string): Promise<User> {
-    await sleep(200)
+    if (!this.disableDelay) await sleep(200)
     return assertAccessToken(accessToken, false)
   }
 
@@ -222,8 +235,21 @@ export class MockApiClient implements ApiClient {
       throw new ApiError(400, 'BAD_REQUEST', '질문은 500자 이하로 입력해 주세요.')
     }
 
-    const delayMs = randomDelayMs()
-    await sleep(delayMs)
+    const delayMs = this.disableDelay ? 0 : randomDelayMs()
+    if (delayMs > 0) await sleep(delayMs)
     return buildMockAskResponse(trimmed, user, delayMs)
+  }
+
+  async getDocument(docId: string, accessToken: string): Promise<DocumentResponse> {
+    const user = assertAccessToken(accessToken, true)
+    if (!this.disableDelay) await sleep(200)
+
+    const stored = MOCK_DOCUMENTS[docId]
+    // api.md 4-5: 없는 문서와 권한 없는 DEPT 문서를 똑같이 404 NOT_FOUND로 반환
+    if (!stored || (stored.visibility === 'DEPT' && stored.dept !== user.dept)) {
+      throw new ApiError(404, 'NOT_FOUND', '문서를 찾을 수 없어요.')
+    }
+
+    return stored.document
   }
 }

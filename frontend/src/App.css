@@ -822,6 +822,183 @@
   padding-left: 4px;
 }
 
+/* 문서 원문 뷰어 모달 */
+.viewer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(16, 24, 40, 0.48);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+}
+
+.viewer-panel {
+  width: 100%;
+  max-width: 720px;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border: 1px solid #e4e7ec;
+  border-radius: 16px;
+  box-shadow: 0 20px 48px rgba(16, 24, 40, 0.22);
+  overflow: hidden;
+}
+
+.viewer-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 22px;
+  border-bottom: 1px solid #e4e7ec;
+  background: #f8fafc;
+}
+
+.viewer-header-info {
+  min-width: 0;
+}
+
+.viewer-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.viewer-title {
+  margin: 0;
+  font-size: 1.12rem;
+  color: #101828;
+}
+
+.retired-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.viewer-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.78rem;
+  color: #475467;
+}
+
+.viewer-updated {
+  color: #667085;
+}
+
+.viewer-target-tag {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.viewer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 22px 24px;
+}
+
+.viewer-state-box {
+  padding: 36px 16px;
+  text-align: center;
+  color: #475467;
+  font-size: 0.92rem;
+}
+
+.viewer-state-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.viewer-error-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #101828;
+}
+
+.viewer-error-desc {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #667085;
+}
+
+.viewer-retry-btn {
+  width: auto;
+  padding: 9px 18px;
+  margin-top: 6px;
+}
+
+.viewer-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.viewer-section {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #eaecf0;
+  background: #ffffff;
+  scroll-margin-top: 12px;
+}
+
+.viewer-section-highlighted {
+  border-color: #3b82f6;
+  background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.14);
+}
+
+.viewer-section-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.viewer-section-title {
+  margin: 0;
+  font-size: 0.95rem;
+  color: #101828;
+}
+
+.viewer-cited-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.viewer-section-content {
+  font-size: 0.88rem;
+  color: #344054;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.65;
+}
+
 @media (max-width: 640px) {
   .chat-header {
     padding: 10px 14px;

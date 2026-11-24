@@ -5,6 +5,7 @@ interface AnswerMessageProps {
   messageId: string
   response: AskResponse
   tokenRefreshed?: boolean
+  onOpenDocument: (docId: string, section: string) => void
 }
 
 const STATUS_META: Record<
@@ -86,21 +87,22 @@ export function AnswerMessage({
   messageId,
   response,
   tokenRefreshed = false,
+  onOpenDocument,
 }: AnswerMessageProps) {
   const [activeCitation, setActiveCitation] = useState<number | null>(null)
   const statusInfo = STATUS_META[response.status]
   const isBlocked = response.status === 'BLOCKED'
 
   function handleMarkerClick(n: number) {
-    setActiveCitation((prev) => (prev === n ? null : n))
+    setActiveCitation(n)
     const target = document.getElementById(`citation-${messageId}-${n}`)
     target?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }
 
-  const selectedCitation =
-    activeCitation !== null
-      ? response.citations.find((item) => item.n === activeCitation) ?? null
-      : null
+  function handleOpenCitation(citation: Citation) {
+    setActiveCitation(citation.n)
+    onOpenDocument(citation.docId, citation.section)
+  }
 
   return (
     <div className={`assistant-card ${statusInfo.className}`}>
@@ -121,21 +123,22 @@ export function AnswerMessage({
       {response.citations.length > 0 && (
         <div className="citations-section">
           <div className="citations-heading">
-            {isBlocked ? '직접 확인할 문서' : '참고 출처'}
+            {isBlocked ? '직접 확인할 문서' : '참고 출처 (클릭하여 원문 보기)'}
           </div>
           <div className="citations-list">
             {response.citations.map((citation) => {
               const isSelected = activeCitation === citation.n
+              const encodedSection = encodeURIComponent(citation.section)
               if (isBlocked) {
                 return (
                   <a
                     key={citation.n}
                     id={`citation-${messageId}-${citation.n}`}
-                    href={`#doc-${citation.docId}`}
+                    href={`/api/docs/${encodeURIComponent(citation.docId)}?section=${encodedSection}`}
                     className={`citation-chip citation-link-chip ${isSelected ? 'citation-chip-active' : ''}`}
                     onClick={(event) => {
                       event.preventDefault()
-                      setActiveCitation((prev) => (prev === citation.n ? null : citation.n))
+                      handleOpenCitation(citation)
                     }}
                   >
                     <span className="citation-chip-num">{citation.n}</span>
@@ -155,9 +158,7 @@ export function AnswerMessage({
                   id={`citation-${messageId}-${citation.n}`}
                   type="button"
                   className={`citation-chip ${isSelected ? 'citation-chip-active' : ''}`}
-                  onClick={() =>
-                    setActiveCitation((prev) => (prev === citation.n ? null : citation.n))
-                  }
+                  onClick={() => handleOpenCitation(citation)}
                 >
                   <span className="citation-chip-num">{citation.n}</span>
                   <span className="citation-chip-title">{citation.title}</span>
@@ -167,18 +168,6 @@ export function AnswerMessage({
               )
             })}
           </div>
-
-          {selectedCitation && (
-            <div className="citation-detail" role="region" aria-label="선택한 출처 정보">
-              <div className="citation-detail-row">
-                <strong>
-                  [{selectedCitation.n}] {selectedCitation.title}
-                </strong>
-                <code className="citation-doc-id">{selectedCitation.docId}</code>
-              </div>
-              <p className="citation-detail-section">해당 절: {selectedCitation.section}</p>
-            </div>
-          )}
         </div>
       )}
 

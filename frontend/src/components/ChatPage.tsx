@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { askQuestion, IS_MOCK_MODE } from '../api/client'
 import { ApiError, NetworkError, type AskResponse, type User } from '../api/types'
 import { AnswerMessage } from './AnswerMessage'
+import { DocumentViewerModal } from './DocumentViewerModal'
 
 interface ChatPageProps {
   user: User
@@ -31,6 +32,10 @@ export function ChatPage({ user, onLogout }: ChatPageProps) {
   const [question, setQuestion] = useState('')
   const [inputError, setInputError] = useState<string | null>(null)
   const [waiting, setWaiting] = useState(false)
+  const [viewerTarget, setViewerTarget] = useState<{
+    docId: string
+    section: string
+  } | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const nextIdRef = useRef(1)
 
@@ -179,6 +184,9 @@ export function ChatPage({ user, onLogout }: ChatPageProps) {
                       messageId={message.id}
                       response={message.response}
                       tokenRefreshed={message.tokenRefreshed}
+                      onOpenDocument={(docId, section) =>
+                        setViewerTarget({ docId, section })
+                      }
                     />
                   )}
                 </div>
@@ -237,6 +245,14 @@ export function ChatPage({ user, onLogout }: ChatPageProps) {
           )}
         </form>
       </footer>
+
+      {viewerTarget && (
+        <DocumentViewerModal
+          docId={viewerTarget.docId}
+          targetSection={viewerTarget.section}
+          onClose={() => setViewerTarget(null)}
+        />
+      )}
     </div>
   )
 }
