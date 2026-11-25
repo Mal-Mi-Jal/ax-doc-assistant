@@ -15,7 +15,7 @@
 | 2일차 | ✅ | Claude: `docs/api.md` v1 ✅, `backend/` + `docker-compose.yml` ✅ (테스트 5개 통과, health db·redis UP) / Gemini: `frontend/` ✅ + api.md v1.1 반영 (`c1f3f41`) |
 | 3일차 | ✅ | Claude: ingest (문서 40 / 조각 202, bge-m3) / Gemini: Vitest 10개 + 문서 보기 화면(mock), main `d7b3d2c` |
 | 4일차 | ✅ | Claude: 하이브리드 검색 + 유출 테스트 (테스트 26개, 유출 0, 1위 정답 90%) / Gemini: 유출 시험 질문 40개 (진짜 bge-m3로도 유출 0) + 백엔드 교차 검토 (보고 내용은 사용자 경유로 받을 것) |
-| 5일차 | 🔄 진행 중 | Claude: 답변 LLM(qwen2.5:7b) + 출처 검사 + 모름 ✅ (정답 78%·사람 확인 82%, 모름 95%, 유출 0) / Gemini: 검색 코드 교차 검토 + 튜닝용 정답 검사 (읽기 전용, 보고 대기) |
+| 5일차 | 🔄 진행 중 | Claude: 답변 LLM(qwen2.5:7b) + 출처 검사 + 모름 ✅ (정답 78%·사람 확인 82%, 모름 95%, 유출 0) / Gemini: 검색 코드 교차 검토 9건 + 튜닝용 정답 검사 7건 → Claude가 반영 |
 
 브랜치: Claude = `Mal-Mi-Jal/ax`, Gemini = `Mal-Mi-Jal/gemini-part`. 원격 저장소는 없고, push하지 않음.
 
@@ -173,6 +173,27 @@
   | 7 | HNSW + WHERE로 결과가 k개 미만, embedding NULL 허용 | iterative scan은 4일차에 이미 적용. V3로 embedding NOT NULL |
   | 8 | 10일차 업로드와 CLI ingest 동시 실행 시 삭제 경합 | 10일차 과제로 남김 (업로드 문서 구분 또는 advisory lock) |
   - 테스트 추가: 폴더로 권한 변경 → 재ingest, 이름만 변경 → 경로만, **hr 문서에 PUBLIC → 거부 + 정상 변경도 반영 안 됨**, id 중복·빈 문서 거부, # 주석 → 테스트 31개 통과
+
+### 5일차 (2026-11-25, 읽기 전용 검토 — 사용자 경유로 받음)
+**검색 코드 검토 9건** → 7건 수정, 1건 기록(CTE·GIN), 1건은 5일차 코드에 반영
+| # | 지적 | 조치 |
+|---|---|---|
+| 1 | `toPgArray`가 따옴표 없이 이어 붙여 토큰 "null"이 SQL NULL이 됨 | **재현 확인** (`'{null}'::text[] @> ARRAY['null']` = false). 토큰마다 큰따옴표 + 허용 문자 검사. 저장된 토큰 중 NULL은 0개였음 |
+| 2 | PENALIZE 0.5면 폐지 문서가 현행 2위를 이김 | 0.3으로 → 폐지 섞임 1/6 → **0/6** |
+| 3 | 벡터 정렬에 동점 처리 없음 | `ORDER BY 거리, c.id` |
+| 4 | Options 검증 없음, topK > 20이면 잘림 | 생성자 검증, `LIMIT max(20, topK)` |
+| 5 | CTE 구체화로 GIN 인덱스 못 탐 | 조각 200개라 지금은 영향 없음 → 코드에 메모, 문서가 늘면 EXPLAIN |
+| 6 | 유출 시험 파일이 없으면 테스트가 조용히 통과 | 파일 필수 + 110개 이상 |
+| 7 | 조각 200개면 순차 스캔이라 iterative_scan을 지워도 테스트 통과 | 순차 스캔·정렬 끄고 ef_search=1로 인덱스 경로 강제 + 대조군. **변이 시험**: iterative_scan 줄을 지우면 실패, 되돌리면 통과 확인 |
+| 8 | PENALIZE·모드별 EXCLUDE·부서별 양성 대조군 없음 | 모두 추가 (`everyDepartmentStillFindsItsOwnDocuments` 등) |
+| 9 | 키워드로만 걸린 조각은 vectorScore가 null → "모름" 관문 오판 | `SearchResult.bestVectorScore`(벡터 후보 전체의 최고)로 관문 판단 |
+
+**튜닝용 정답 검사 7건** → 5건 수정 (`eval/questions.csv`), 2건 유지
+- c042, g049, g050 `must_not_doc_ids`에 같은 숫자가 적힌 회의록 추가 (유출 검사 구멍)
+- c024 정답 칸: 질문에 "지방 고객사"가 없으니 일반(7일)·특례(5영업일) 둘 다 / c025: "1일 기준" 명시
+- c021, g020: 유지
+- 주의: g049·g050은 원본 `questions_by_gemini.csv`(Gemini 칸)는 그대로이고 **튜닝용 `questions.csv`만 고침**. c024·c025·c042는 원본 `questions_by_claude.csv`도 같이 고침. holdout은 다시 나누지 않음
+- 재평가: 검색 PENALIZE 폐지 섞임 0/6, 유출 0 / 답변은 질문별로 v2와 **완전히 같음** (temperature 0·seed 고정 재현성 확인), 테스트 47개 통과
 
 ## 4. 결정 기록
 

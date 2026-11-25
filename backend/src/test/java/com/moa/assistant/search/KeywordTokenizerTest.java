@@ -2,6 +2,8 @@ package com.moa.assistant.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 class KeywordTokenizerTest {
@@ -31,6 +33,14 @@ class KeywordTokenizerTest {
     void tokensAreSafeForPostgresArrayLiteral() {
         String nasty = "'); DROP TABLE chunks; -- {\"a\",b} 연차";
         assertThat(KeywordTokenizer.tokenize(nasty)).allSatisfy(t -> assertThat(t).matches("[가-힣a-z0-9-]+"));
-        assertThat(KeywordTokenizer.toPgArray(KeywordTokenizer.tokenize("연차 VPN"))).isEqualTo("{vpn,연차}");  // 영문·코드 토큰을 먼저 넣음
+        assertThat(KeywordTokenizer.toPgArray(KeywordTokenizer.tokenize("연차 VPN"))).isEqualTo("{\"vpn\",\"연차\"}");  // 영문·코드 토큰을 먼저 넣음
+    }
+
+    @Test
+    void nullWordStaysAStringNotSqlNull() {
+        // 따옴표 없는 {null}은 Postgres에서 SQL NULL → 검색에서 사라짐. 따옴표로 감싸야 문자열 'null'
+        assertThat(KeywordTokenizer.toPgArray(List.of("null", "dept"))).isEqualTo("{\"null\",\"dept\"}");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> KeywordTokenizer.toPgArray(List.of("a\",b")))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

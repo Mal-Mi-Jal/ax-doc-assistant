@@ -96,8 +96,9 @@ class AnswerEvalRunner implements ApplicationRunner {
         Options opt = new Options(Mode.HYBRID, 5, RetiredPolicy.EXCLUDE);
         List<Double> topScores = new ArrayList<>();
         for (int i = 0; i < questions.size(); i++) {
-            List<Hit> hits = search.search(questions.get(i).question(), vectors.get(i), new AccessScope(questions.get(i).askerDept()), opt);
-            topScores.add(hits.stream().map(Hit::vectorScore).filter(java.util.Objects::nonNull).max(Double::compare).orElse(0.0));
+            Double best = search.searchDetailed(questions.get(i).question(), vectors.get(i),
+                    new AccessScope(questions.get(i).askerDept()), opt).bestVectorScore();
+            topScores.add(best == null ? 0.0 : best);
         }
 
         List<Row> rows = new ArrayList<>();

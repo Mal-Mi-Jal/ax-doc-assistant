@@ -57,8 +57,24 @@ public final class KeywordTokenizer {
         return List.copyOf(tokens);
     }
 
-    /** JDBC에 text[] 로 넘길 Postgres 배열 문자열 '{a,b,c}'. 토큰에 쉼표·따옴표·중괄호가 없어서 그대로 이어 붙여도 됨. */
+    private static final Pattern SAFE_TOKEN = Pattern.compile("[가-힣a-z0-9-]+");
+
+    /**
+     * JDBC에 text[] 로 넘길 Postgres 배열 문자열 {"a","b"}. 토큰마다 큰따옴표로 감싼다.
+     * (Gemini 교차 검토 2026-11-25: 따옴표가 없으면 토큰 "null"이 SQL NULL로 해석돼 검색에서 사라짐 — 재현 확인)
+     */
     public static String toPgArray(List<String> tokens) {
-        return "{" + String.join(",", tokens) + "}";
+        StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < tokens.size(); i++) {
+            String t = tokens.get(i);
+            if (!SAFE_TOKEN.matcher(t).matches()) {
+                throw new IllegalArgumentException("토큰에 허용되지 않는 문자: " + t);
+            }
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append('"').append(t).append('"');
+        }
+        return sb.append('}').toString();
     }
 }

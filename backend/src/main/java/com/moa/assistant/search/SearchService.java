@@ -31,8 +31,11 @@ public class SearchService {
     static final int CANDIDATES = 20;
     /** RRF 상수. 순위가 1등과 2등일 때 차이를 완만하게 (보통 60을 씀) */
     static final int RRF_K = 60;
-    /** RetiredPolicy.PENALIZE일 때 폐지 문서 점수에 곱하는 값 */
-    static final double RETIRED_PENALTY = 0.5;
+    /**
+     * RetiredPolicy.PENALIZE일 때 폐지 문서 점수에 곱하는 값. 0.3이면 양쪽 1위인 폐지 문서((1/61+1/61)×0.3=0.0098)도
+     * 한쪽 20위인 현행 문서(1/80=0.0125)보다 뒤 → "현행 먼저, 폐지는 그 뒤". (Gemini 검토: 0.5면 0.01639 > 2위 현행 0.01613으로 역전)
+     */
+    static final double RETIRED_PENALTY = 0.3;
 
     public enum Mode { VECTOR, KEYWORD, HYBRID }
 
@@ -41,6 +44,19 @@ public class SearchService {
 
     public record Options(Mode mode, int topK, RetiredPolicy retired) {
         public static final Options DEFAULT = new Options(Mode.HYBRID, 5, RetiredPolicy.EXCLUDE);
+
+        public Options {
+            if (mode == null || retired == null || topK < 1) {
+                throw new IllegalArgumentException("검색 옵션이 잘못됨: mode=" + mode + ", topK=" + topK + ", retired=" + retired);
+            }
+        }
+    }
+
+    /**
+     * @param bestVectorScore 벡터 후보 전체 중 가장 높은 코사인 유사도 ("모름" 관문용). 최종 상위 k개가 전부 키워드로만 걸린
+     *                        조각이어도 값이 있음 (Gemini 검토: 상위 k개의 vectorScore만 보면 null이 될 수 있음). KEYWORD 모드면 null
+     */
+    public record SearchResult(List<Hit> hits, Double bestVectorScore) {
     }
 
     public record Hit(long chunkId, String docId, String title, String visibility, String dept, String status,
@@ -62,36 +78,48 @@ public class SearchService {
     }
 
     public List<Hit> search(String question, AccessScope scope, Options options) {
-        float[] queryVector = options.mode() == Mode.KEYWORD ? null : embeddingModel.embed(question);
-        return search(question, queryVector, scope, options);
+        return searchDetailed(question, scope, options).hits();
     }
 
     /** 질문 임베딩을 미리 만들어 둔 경우 (평가에서 같은 질문을 여러 방식으로 돌릴 때 bge-m3를 한 번만 부르려고) */
     public List<Hit> search(String question, float[] queryVector, AccessScope scope, Options options) {
-        boolean activeOnly = options.retired() == RetiredPolicy.EXCLUDE;
-        List<Row> vector = options.mode() == Mode.KEYWORD ? List.of() : vectorSearch(queryVector, scope, activeOnly);
-        List<Row> keyword = options.mode() == Mode.VECTOR ? List.of() : keywordSearch(question, scope, activeOnly);
-        return fuse(vector, keyword, options);
+        return searchDetailed(question, queryVector, scope, options).hits();
     }
 
-    private List<Row> vectorSearch(float[] queryVector, AccessScope scope, boolean activeOnly) {
-        if (queryVector.length != IngestService.EMBEDDING_DIMENSIONS) {
-            throw new IllegalArgumentException("질문 임베딩 차원이 " + queryVector.length);
+    public SearchResult searchDetailed(String question, AccessScope scope, Options options) {
+        float[] queryVector = options.mode() == Mode.KEYWORD ? null : embeddingModel.embed(question);
+        return searchDetailed(question, queryVector, scope, options);
+    }
+
+    public SearchResult searchDetailed(String question, float[] queryVector, AccessScope scope, Options options) {
+        boolean activeOnly = options.retired() == RetiredPolicy.EXCLUDE;
+        int candidates = Math.max(CANDIDATES, options.topK());  // topK가 20보다 커도 잘리지 않게
+        List<Row> vector = options.mode() == Mode.KEYWORD ? List.of() : vectorSearch(queryVector, scope, activeOnly, candidates);
+        List<Row> keyword = options.mode() == Mode.VECTOR ? List.of() : keywordSearch(question, scope, activeOnly, candidates);
+        Double best = vector.isEmpty() ? null : vector.get(0).vectorScore;  // 거리순이라 첫 행이 최고
+        return new SearchResult(fuse(vector, keyword, options), best);
+    }
+
+    private List<Row> vectorSearch(float[] queryVector, AccessScope scope, boolean activeOnly, int limit) {
+        if (queryVector == null || queryVector.length != IngestService.EMBEDDING_DIMENSIONS) {
+            throw new IllegalArgumentException("질문 임베딩이 없거나 차원이 다름");
         }
         String v = IngestService.toVectorLiteral(queryVector);
         String sql = "SELECT " + COLUMNS + ", 1 - (c.embedding <=> ?::vector) AS vscore"
                 + " FROM chunks c JOIN documents d ON d.id = c.document_id"
                 + " WHERE " + AccessScope.SQL_PREDICATE + (activeOnly ? " AND d.status = 'active'" : "")
-                + " ORDER BY c.embedding <=> ?::vector LIMIT ?";
+                + " ORDER BY c.embedding <=> ?::vector, c.id LIMIT ?";  // c.id: 거리가 같을 때 순서 고정
         return tx.execute(status -> {
             // HNSW 인덱스는 가까운 후보를 먼저 뽑고 WHERE로 거름 → 권한 필터 때문에 결과가 k개보다 모자랄 수 있음.
             // pgvector 0.8의 iterative scan: 모자라면 인덱스를 더 훑어서 채움 (순서는 정확하게)
             jdbc.execute("SET LOCAL hnsw.iterative_scan = strict_order");
-            return jdbc.query(sql, ROW, v, scope.dept(), v, CANDIDATES);
+            return jdbc.query(sql, ROW, v, scope.dept(), v, limit);
         });
     }
 
-    private List<Row> keywordSearch(String question, AccessScope scope, boolean activeOnly) {
+    // 메모 (Gemini 검토): visible CTE를 세 번 참조해 구체화되므로 GIN 인덱스를 못 탈 수 있음. 조각 200개에선 문제없음.
+    // 문서가 늘면 EXPLAIN ANALYZE로 확인하고, chunks에 직접 @> 조건 + 권한 조건을 거는 형태로 바꿀 것
+    private List<Row> keywordSearch(String question, AccessScope scope, boolean activeOnly, int limit) {
         List<String> tokens = KeywordTokenizer.tokenize(question);
         if (tokens.isEmpty()) {
             return List.of();
@@ -116,7 +144,7 @@ public class SearchService {
                 SELECT %s, NULL::float8 AS vscore FROM scored s JOIN chunks c ON c.id = s.id JOIN documents d ON d.id = c.document_id
                 ORDER BY s.score DESC, c.id LIMIT ?
                 """.formatted(AccessScope.SQL_PREDICATE, activeOnly ? "AND d.status = 'active'" : "", COLUMNS);
-        return jdbc.query(sql, ROW, scope.dept(), KeywordTokenizer.toPgArray(tokens), CANDIDATES);
+        return jdbc.query(sql, ROW, scope.dept(), KeywordTokenizer.toPgArray(tokens), limit);
     }
 
     private static List<Hit> fuse(List<Row> vector, List<Row> keyword, Options options) {

@@ -56,9 +56,12 @@ public class AnswerService {
     public Trace askWithTrace(String question, AccessScope scope, float[] queryVector) {
         long start = System.currentTimeMillis();
         Options opt = new Options(Mode.HYBRID, topK, RetiredPolicy.EXCLUDE);
-        List<Hit> hits = queryVector == null ? search.search(question, scope, opt) : search.search(question, queryVector, scope, opt);
+        SearchService.SearchResult found = queryVector == null
+                ? search.searchDetailed(question, scope, opt) : search.searchDetailed(question, queryVector, scope, opt);
+        List<Hit> hits = found.hits();
         List<String> retrieved = hits.stream().map(Hit::docId).distinct().toList();
-        Double top = hits.stream().map(Hit::vectorScore).filter(java.util.Objects::nonNull).max(Double::compare).orElse(null);
+        // 벡터 후보 전체의 최고 점수 (상위 5개가 모두 키워드로만 걸려도 값이 있음 — Gemini 검토)
+        Double top = found.bestVectorScore();
 
         // ④ 모르면 모른다: 검색 점수가 기준보다 낮으면 LLM을 부르지 않음 (비용 0, 지어낼 기회 0)
         if (hits.isEmpty() || top == null || top < minScore) {
