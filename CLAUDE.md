@@ -44,7 +44,7 @@
 ## 3. 이 PC 환경 (2026-11-20 확인)
 
 - Java 21 (21.0.7), Node 22.20.0, Windows, GPU RTX 3060 Ti 8GB
-- Ollama 모델: `bge-m3` (임베딩, 1.2GB), `qwen2.5vl:7b` (비전, 6.0GB). 텍스트 전용 모델은 없음
+- Ollama 모델: `bge-m3` (임베딩, 1.2GB), `qwen2.5vl:7b` (비전, 6.0GB), `qwen2.5:7b` (답변, 4.7GB, 2026-11-25 받음)
 - **Docker Desktop 설치 완료 (2026-11-20, 4.99.0, WSL 2, per-user)**. `wsl --install` 후 재부팅해서 설치함. 쓰기 전에 **Docker Desktop을 먼저 켜야** 함 (안 켜면 `failed to connect to the docker API ... docker_engine` 오류)
 - Ollama를 쓴 뒤에는 `ollama stop <모델>` (2026-10-30 GPU 드라이버 멈춤 이력). 브라우저 탭·스크린샷은 최소로
 - 미리보기 서버를 띄웠으면 끝날 때 끄고 탭도 닫는다 (코드 법정 BGM이 계속 들렸던 일, 2026-11-20)

@@ -25,23 +25,39 @@ public class OllamaModelUnloader {
 
     private final String baseUrl;
     private final String embeddingModel;
+    private final String chatModel;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 
     public OllamaModelUnloader(@Value("${spring.ai.ollama.base-url}") String baseUrl,
-                               @Value("${spring.ai.ollama.embedding.options.model}") String embeddingModel) {
+                               @Value("${spring.ai.ollama.embedding.options.model}") String embeddingModel,
+                               @Value("${spring.ai.ollama.chat.model:}") String chatModel) {
         this.baseUrl = baseUrl;
         this.embeddingModel = embeddingModel;
+        this.chatModel = chatModel;
     }
 
     public void unloadEmbeddingModel() {
-        String body = "{\"model\":\"" + embeddingModel + "\",\"input\":\"unload\",\"keep_alive\":0}";
+        post("/api/embed", "{\"model\":\"" + embeddingModel + "\",\"input\":\"unload\",\"keep_alive\":0}", embeddingModel);
+    }
+
+    /**
+     * 답변 모델을 내림. 주의: Ollama는 안 올라가 있는 모델에 이 요청을 받으면 먼저 올림 →
+     * 답변 모델을 실제로 쓴 작업(평가·서버 종료)에서만 부른다.
+     */
+    public void unloadChatModel() {
+        if (!chatModel.isBlank()) {
+            post("/api/generate", "{\"model\":\"" + chatModel + "\",\"keep_alive\":0}", chatModel);
+        }
+    }
+
+    private void post(String path, String body, String model) {
         try {
-            HttpResponse<Void> res = http.send(HttpRequest.newBuilder(URI.create(baseUrl + "/api/embed"))
-                    .timeout(Duration.ofSeconds(30)).header("Content-Type", "application/json")
+            HttpResponse<Void> res = http.send(HttpRequest.newBuilder(URI.create(baseUrl + path))
+                    .timeout(Duration.ofSeconds(60)).header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.discarding());
-            log.info("Ollama {} 모델을 GPU에서 내림 (HTTP {})", embeddingModel, res.statusCode());
+            log.info("Ollama {} 모델을 GPU에서 내림 (HTTP {})", model, res.statusCode());
         } catch (Exception e) {
-            log.warn("Ollama 모델 내리기 실패 ({}). 직접: ollama stop {}", e.getMessage(), embeddingModel);
+            log.warn("Ollama 모델 내리기 실패 ({}). 직접: ollama stop {}", e.getMessage(), model);
         }
     }
 }

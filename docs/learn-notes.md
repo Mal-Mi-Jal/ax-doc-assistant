@@ -107,6 +107,19 @@
 - **HNSW + WHERE 함정 → iterative scan**: 벡터 인덱스는 "가까운 후보 몇 개"를 먼저 뽑고 WHERE로 거름 → 권한 필터가 많이 거르면 결과가 k개보다 적게 나옴 (= 검색 후 필터와 같은 문제, plan.md 6장 ①). pgvector 0.8의 `SET LOCAL hnsw.iterative_scan = strict_order`로 모자라면 더 훑게 함. 테스트 `LeakTests.filterDoesNotShrinkResultsBelowK`
 - **평가 지표가 너무 쉬운지 의심하기 (실제로 겪음)**: 조각 202개에서 5개를 뽑으면 재현율@5가 98~100%로 꽉 차서 비교가 안 됨. 1위 정답률·MRR·"폐지 문서 섞임"을 더하자 방식 차이가 보임 (폐지 포함 6/6 섞임 → 제외 0/6)
 
+## Ollama 텍스트 모델 + Spring AI ChatModel (5일차, 2026-11-25, Claude)
+
+- **한 줄**: 내 PC GPU에서 도는 챗봇 모델(qwen2.5:7b, 4.7GB). Spring AI `ChatModel` 인터페이스로 부름 — `JdbcTemplate`이 DB 종류와 상관없이 같은 코드이듯, Ollama든 Claude든 같은 코드
+- **왜 여기서**: 사내 문서가 밖으로 안 나가고 비용 0 (plan.md 5장). Haiku는 나중에 설정만 바꿔 비교
+- **기본 명령**: `ollama pull qwen2.5:7b`(받기) / `ollama ps`(GPU에 올라간 모델) / `ollama stop qwen2.5:7b`(내리기) / `ollama run qwen2.5:7b "안녕"`(바로 시험)
+- **코드**: `chatModel.call(new Prompt(List.of(new SystemMessage(규칙), new UserMessage(자료+질문)))).getResult().getOutput().getText()` — `backend/.../answer/AnswerService.java`
+- **설정 (Spring AI 2.0)**: `spring.ai.ollama.chat.model`, `temperature: 0.0`, `seed: 42`, `num-ctx`, `keep-alive`. **2.0에서는 `chat.options.*`가 아니라 `chat.*` 바로 아래** (임베딩도 `embedding.keep-alive`). 옛 키를 쓰면 오류 없이 조용히 무시됨 → 3일차 keep-alive가 안 먹은 원인. 설정 클래스(`OllamaChatProperties`)를 javap로 열어서 확인함
+- **흔한 실수**: temperature를 기본값으로 두면 같은 질문에 매번 다른 답 → 평가 숫자가 흔들림. 0 + seed 고정
+- **평가에서 배운 것 (면접 이야기거리)**
+  - 자동 판정 규칙을 바꾸면 "좋아진 것처럼" 보임: v1 56% → v2 78% 중 **+12점은 판정 변경, +10점이 실제 개선**. 옛 답을 새 판정으로 다시 채점해서 나눔
+  - 출처 검사의 구멍을 평가가 찾음: 자료의 "5xx"의 5 때문에 지어낸 "5분"이 통과 → 영문자에 붙은 숫자는 코드로 보고 제외
+  - 검사가 못 잡는 것: 자료의 숫자를 엉뚱한 상황에 붙이기 (g039 "해외 출장도 국내와 같은 8만 원"). 숫자 검사는 "없는 숫자"만 잡음
+
 ## React (2026-11-24)
 
 - **한 줄**: 화면을 작은 조각(컴포넌트)으로 나누고, 상태(`state`)가 바뀌면 화면을 알아서 다시 그려 주는 UI 라이브러리.

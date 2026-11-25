@@ -74,3 +74,13 @@ tasks.register('evalSearch', org.springframework.boot.gradle.tasks.run.BootRun) 
 	workingDir = projectDir
 	args '--app.eval.run=search', '--spring.main.web-application-type=none'
 }
+
+// 답변 평가: ./gradlew evalAnswer  (튜닝용 70개를 qwen2.5로 답하게 함. 몇 분 걸림. 결과는 eval/reports/answer-<날짜>.md)
+tasks.register('evalAnswer', org.springframework.boot.gradle.tasks.run.BootRun) {
+	group = 'verification'
+	description = '튜닝용 평가셋으로 정답률·모름 정확도·근거 일치·유출·지연을 잰다'
+	mainClass = 'com.moa.assistant.AssistantApplication'
+	classpath = sourceSets.main.runtimeClasspath
+	workingDir = projectDir
+	args '--app.eval.run=answer', '--spring.main.web-application-type=none'
+}

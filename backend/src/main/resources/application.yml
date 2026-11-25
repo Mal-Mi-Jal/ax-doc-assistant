@@ -17,16 +17,25 @@ spring:
       port: ${REDIS_PORT:6379}
   ai:
     model:
-      chat: none               # 답변 모델은 5일차에 붙임. 지금은 임베딩만
+      chat: ollama             # 5일차: 답변 모델 (나중에 anthropic으로 바꿔 비교, 허락 후)
       embedding: ollama
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
       init:
         pull-model-strategy: never   # 모델을 몰래 내려받지 않음 (다운로드는 사람이 허락한 뒤 직접)
+      # Spring AI 2.0: 설정은 embedding./chat. 바로 아래 (embedding.options.keep-alive는 무시됐음 — 2026-11-25 클래스로 확인)
       embedding:
+        model: bge-m3
+        keep-alive: 1m         # 다 쓰고 1분 뒤 GPU에서 내림 (기본 5분. 2026-10-30 GPU 멈춤 이력)
         options:
-          model: bge-m3
-          keep-alive: 1m       # 다 쓰고 1분 뒤 GPU에서 내림 (기본 5분. 2026-10-30 GPU 멈춤 이력)
+          model: bge-m3        # 3일차부터 쓰던 키 (OllamaModelUnloader가 읽음)
+      chat:
+        model: qwen2.5:7b      # 2026-11-25 사용자 선택 (4.68GB)
+        temperature: 0.0       # 같은 질문엔 같은 답 → 평가 숫자가 흔들리지 않게
+        seed: 42
+        num-ctx: 4096          # 자료 5개 + 질문이 들어갈 만큼만 (클수록 GPU 메모리를 더 씀)
+        num-predict: 400       # 답 길이 상한
+        keep-alive: 1m
 
 management:
   endpoints:
@@ -40,6 +49,11 @@ management:
 app:
   cors:
     allowed-origins: http://localhost:5173   # Vite 개발 서버 (docs/api.md 0장)
+  answer:
+    # 검색 1위의 벡터 유사도가 이보다 낮으면 LLM을 부르지 않고 "모름" (plan.md 6장 ④)
+    # 0.53 = 4일차 튜닝용 평가에서 답이 있는 질문의 최저값. evalAnswer의 기준값 표로 다시 정함
+    min-score: 0.53
+    top-k: 5
   ingest:
     run: false                 # true면 시작할 때 문서를 넣음 (./gradlew ingest가 켬)
     docs-dir: ${DOCS_DIR:../data/docs}   # backend 폴더에서 실행 기준
