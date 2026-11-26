@@ -67,7 +67,7 @@ function parseMockToken(token: string): ParsedMockToken | null {
 function assertAccessToken(token: string, triggerExpireCheck: boolean): User {
   const parsed = parseMockToken(token)
   if (!parsed || parsed.type !== 'access') {
-    throw new ApiError(401, 'INVALID_TOKEN', '인증 정보가 유효하지 않아요. 다시 로그인해 주세요.')
+    throw new ApiError(401, 'INVALID_TOKEN', '로그인이 필요해요. 다시 로그인해 주세요.')
   }
   if (triggerExpireCheck && parsed.state === 'expiring') {
     throw new ApiError(401, 'TOKEN_EXPIRED', '로그인이 만료됐어요. 다시 시도해 주세요.')
@@ -79,7 +79,7 @@ function buildMockAskResponse(question: string, user: User, latencyMs: number): 
   if (question.includes('주차')) {
     return {
       status: 'NOT_FOUND',
-      answer: '볼 수 있는 문서에서 찾지 못했어요. 인사팀에 문의해 주세요.',
+      answer: '볼 수 있는 문서에서 찾지 못했어요. 담당 부서에 문의해 주세요.',
       citations: [],
       meta: { latencyMs, cached: false, model: null },
     }
@@ -165,6 +165,7 @@ function buildMockAskResponse(question: string, user: User, latencyMs: number): 
 
 export class MockApiClient implements ApiClient {
   private readonly disableDelay: boolean
+  private readonly revokedRefreshTokens = new Set<string>()
 
   constructor(options: MockApiClientOptions = {}) {
     this.disableDelay = options.disableDelay ?? false
@@ -181,11 +182,7 @@ export class MockApiClient implements ApiClient {
 
     const user = DEMO_USERS[employeeId]
     if (!user) {
-      throw new ApiError(
-        401,
-        'INVALID_CREDENTIALS',
-        '사번 또는 비밀번호가 올바르지 않아요. (데모: hr01, dev01, sales01, fin01)',
-      )
+      throw new ApiError(401, 'INVALID_CREDENTIALS', '아이디 또는 비밀번호가 맞지 않아요.')
     }
 
     // 로그인 직후 첫 /api/ask에서 401 TOKEN_EXPIRED -> refresh -> 재요청 흐름을 1회 재현하기 위해 expiring 상태로 발급
@@ -200,11 +197,16 @@ export class MockApiClient implements ApiClient {
 
   async refresh(request: RefreshRequest): Promise<RefreshResponse> {
     if (!this.disableDelay) await sleep(250)
+    if (!request.refreshToken.trim()) {
+      throw new ApiError(400, 'BAD_REQUEST', '필수 값이 비어 있어요.')
+    }
     const parsed = parseMockToken(request.refreshToken)
-    if (!parsed || parsed.type !== 'refresh') {
-      throw new ApiError(401, 'INVALID_TOKEN', '갱신 토큰이 유효하지 않아요. 다시 로그인해 주세요.')
+    if (!parsed || parsed.type !== 'refresh' || this.revokedRefreshTokens.has(request.refreshToken)) {
+      throw new ApiError(401, 'INVALID_TOKEN', '로그인이 필요해요. 다시 로그인해 주세요.')
     }
 
+    // api.md 2장: 한 번 쓴 refresh 토큰은 재사용 불가
+    this.revokedRefreshTokens.add(request.refreshToken)
     const nextGen = parsed.generation + 1
     return {
       accessToken: buildMockToken('access', parsed.employeeId, nextGen, 'valid'),
@@ -214,9 +216,12 @@ export class MockApiClient implements ApiClient {
     }
   }
 
-  async logout(_refreshToken: string, _accessToken: string | null): Promise<void> {
+  async logout(refreshToken: string, _accessToken: string | null): Promise<void> {
     if (!this.disableDelay) await sleep(150)
-    // api.md 2-1: mock은 항상 204(본문 없음)와 동일하게 성공 반환
+    // api.md 2-1: 폐기 후 항상 204(본문 없음)와 동일하게 성공 반환
+    if (refreshToken.trim()) {
+      this.revokedRefreshTokens.add(refreshToken)
+    }
   }
 
   async me(accessToken: string): Promise<User> {
@@ -228,11 +233,8 @@ export class MockApiClient implements ApiClient {
     const user = assertAccessToken(accessToken, true)
 
     const trimmed = request.question.trim()
-    if (trimmed.length === 0) {
-      throw new ApiError(400, 'BAD_REQUEST', '질문을 입력해 주세요.')
-    }
-    if (trimmed.length > 500) {
-      throw new ApiError(400, 'BAD_REQUEST', '질문은 500자 이하로 입력해 주세요.')
+    if (trimmed.length === 0 || trimmed.length > 500) {
+      throw new ApiError(400, 'BAD_REQUEST', '질문은 1~500자로 입력해 주세요.')
     }
 
     const delayMs = this.disableDelay ? 0 : randomDelayMs()

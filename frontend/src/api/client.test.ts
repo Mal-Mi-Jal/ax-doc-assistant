@@ -241,6 +241,7 @@ describe('MockApiClient (응답 분기 및 부서 권한 격리)', () => {
     // 로그인 직후 첫 ask에서 TOKEN_EXPIRED -> refresh -> 재요청이 자동 수행됨
     expect(tokenRefreshed).toBe(true)
     expect(response.status).toBe('NOT_FOUND')
+    expect(response.answer).toBe('볼 수 있는 문서에서 찾지 못했어요. 담당 부서에 문의해 주세요.')
     expect(response.citations).toEqual([])
     expect(response.meta.model).toBeNull()
   })
@@ -297,5 +298,32 @@ describe('MockApiClient (응답 분기 및 부서 권한 격리)', () => {
     const pubLeave = await session.getDocument('pub-leave')
     expect(pubLeave.docId).toBe('pub-leave')
     expect(pubLeave.title).toBe('휴가 규정')
+  })
+
+  it('HR 사용자는 hr-meeting-2026-09 첫 절 "개요"를 포함해 열람할 수 있고, 회전·로그아웃된 refresh 토큰은 401 INVALID_TOKEN이다', async () => {
+    const { mockApi, tokenStore, session } = await loginAs('hr01')
+    const firstRefresh = tokenStore.getRefreshToken()!
+
+    // 첫 getDocument에서 TOKEN_EXPIRED -> refresh 회전 후 성공
+    const doc = await session.getDocument('hr-meeting-2026-09')
+    expect(doc.sections[0]).toEqual({
+      section: '개요',
+      content:
+        '- 참석: 박지현(팀장), 정예린, 문태윤, 윤수아, 한도현, 오지우 (6명)\n- 안건: 하반기 채용 계획, 채용 시즌 인사팀 근무 방식',
+    })
+
+    // 이미 회전된 옛 refresh 토큰 재사용 -> 401 INVALID_TOKEN
+    await expect(mockApi.refresh({ refreshToken: firstRefresh })).rejects.toMatchObject({
+      status: 401,
+      code: 'INVALID_TOKEN',
+    })
+
+    // 현재 refresh 토큰도 로그아웃 후 재사용 불가
+    const currentRefresh = tokenStore.getRefreshToken()!
+    await session.logout()
+    await expect(mockApi.refresh({ refreshToken: currentRefresh })).rejects.toMatchObject({
+      status: 401,
+      code: 'INVALID_TOKEN',
+    })
   })
 })
