@@ -1,62 +1,13 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import type { AskResponse, Citation } from '../api/types'
 import { formatAnswerMeta, STATUS_DISPLAY } from '../utils/chatFormat'
+import { SafeMarkdown } from './SafeMarkdown'
 
 interface AnswerMessageProps {
   messageId: string
   response: AskResponse
   tokenRefreshed?: boolean
   onOpenDocument: (docId: string, section: string) => void
-}
-
-function renderAnswerWithMarkers(
-  answer: string,
-  citations: Citation[],
-  activeCitation: number | null,
-  onSelectCitation: (n: number) => void,
-): ReactNode[] {
-  const citationNumbers = new Set(citations.map((item) => item.n))
-  const tokenPattern = /\[(\d+)\]/g
-  const parts: ReactNode[] = []
-  let lastIndex = 0
-  let match: RegExpExecArray | null = tokenPattern.exec(answer)
-
-  while (match !== null) {
-    const start = match.index
-    if (start > lastIndex) {
-      parts.push(answer.slice(lastIndex, start))
-    }
-
-    const num = Number(match[1])
-    if (citationNumbers.has(num)) {
-      const citation = citations.find((item) => item.n === num)
-      parts.push(
-        <button
-          key={`marker-${start}-${num}`}
-          type="button"
-          className={`citation-marker ${activeCitation === num ? 'citation-marker-active' : ''}`}
-          onClick={() => onSelectCitation(num)}
-          title={citation ? `${citation.title} · ${citation.section}` : `출처 ${num}`}
-          aria-label={
-            citation ? `출처 ${num}: ${citation.title} ${citation.section}` : `출처 ${num} 보기`
-          }
-        >
-          {num}
-        </button>,
-      )
-    } else {
-      parts.push(match[0])
-    }
-
-    lastIndex = tokenPattern.lastIndex
-    match = tokenPattern.exec(answer)
-  }
-
-  if (lastIndex < answer.length) {
-    parts.push(answer.slice(lastIndex))
-  }
-
-  return parts
 }
 
 export function AnswerMessage({
@@ -92,14 +43,14 @@ export function AnswerMessage({
         </span>
       </div>
 
-      <p className="assistant-answer">
-        {renderAnswerWithMarkers(
-          response.answer,
-          response.citations,
-          activeCitation,
-          handleMarkerClick,
-        )}
-      </p>
+      <div className="assistant-answer">
+        <SafeMarkdown
+          text={response.answer}
+          citations={response.citations}
+          activeCitation={activeCitation}
+          onSelectCitation={handleMarkerClick}
+        />
+      </div>
 
       {response.citations.length > 0 && (
         <div className="citations-section">

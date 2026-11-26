@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getDocument } from '../api/client'
 import { ApiError, NetworkError, type DocumentResponse } from '../api/types'
+import { SafeMarkdown } from './SafeMarkdown'
 
 interface DocumentViewerModalProps {
   docId: string
@@ -187,7 +188,9 @@ export function DocumentViewerModal({
                       <h3 className="viewer-section-title">{item.section}</h3>
                       {isTarget && <span className="viewer-cited-pill">인용된 절</span>}
                     </div>
-                    <div className="viewer-section-content">{item.content}</div>
+                    <div className="viewer-section-content">
+                      <SafeMarkdown text={item.content} />
+                    </div>
                   </section>
                 )
               })}
