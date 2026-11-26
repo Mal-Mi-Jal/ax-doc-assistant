@@ -1,6 +1,9 @@
 spring:
   application:
     name: assistant
+  config:
+    # 저장소 맨 위 .env (커밋 안 됨)에서 DEMO_PASSWORD, JWT_SECRET 등을 읽음. 없으면 그냥 넘어감
+    import: optional:file:../.env[.properties]
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:moa}
     username: ${DB_USER:moa}
@@ -49,6 +52,13 @@ management:
 app:
   cors:
     allowed-origins: http://localhost:5173   # Vite 개발 서버 (docs/api.md 0장)
+  jwt:
+    secret: ${JWT_SECRET:}      # 32바이트 이상. 비어 있으면 켤 때마다 무작위 (재시작하면 로그인 다시). 커밋 금지
+    issuer: moa-assistant
+    access-ttl: 15m
+    refresh-ttl: 7d
+  demo:
+    password: ${DEMO_PASSWORD:} # 비어 있으면 데모 계정(hr01/dev01/sales01/fin01)을 만들지 않음. .env에 직접 정함
   answer:
     # 검색 1위의 벡터 유사도가 이보다 낮으면 LLM을 부르지 않고 "모름" (plan.md 6장 ④)
     # 0.53 = 4일차 튜닝용 평가에서 답이 있는 질문의 최저값. evalAnswer의 기준값 표로 다시 정함

@@ -120,6 +120,19 @@
   - 출처 검사의 구멍을 평가가 찾음: 자료의 "5xx"의 5 때문에 지어낸 "5분"이 통과 → 영문자에 붙은 숫자는 코드로 보고 제외
   - 검사가 못 잡는 것: 자료의 숫자를 엉뚱한 상황에 붙이기 (g039 "해외 출장도 국내와 같은 8만 원"). 숫자 검사는 "없는 숫자"만 잡음
 
+## Spring Security OAuth2 Resource Server로 JWT 검사 (6일차, 2026-11-26, Claude)
+
+- **한 줄**: Spring Security에 들어 있는 "JWT 검사기". RamenLog처럼 필터를 직접 짜지 않고, 서명·만료·발급자 검사는 Spring 부품에 맡기고 `type` 검사만 덧붙임
+- **왜 여기서**: 직접 짜다 빠뜨리기 쉬운 검사(만료, 서명 알고리즘 고정)를 줄이고, RamenLog 약점(access/refresh 구분 없음)을 처음부터 막으려고
+- **기본 코드** (`backend/.../auth/SecurityConfig.java`, `JwtService.java`)
+  - `http.oauth2ResourceServer(o -> o.jwt(j -> j.decoder(accessDecoder)))` — Authorization: Bearer 토큰을 자동 검사
+  - `NimbusJwtDecoder.withSecretKey(key).macAlgorithm(HS256)` + `JwtClaimValidator("type", "access"::equals)` — 검사기를 access용·refresh용 둘로 나눠 서로 바꿔 쓰면 거절
+  - 컨트롤러: `@AuthenticationPrincipal Jwt jwt` → `jwt.getSubject()` = 아이디
+  - refresh 회전: Redis `GETDEL auth:refresh:<jti>` (있는지 보고 지우기를 한 번에 → 같은 토큰으로 두 번 오면 하나만 통과)
+- **이 프로젝트에서 정한 것**: 토큰에 부서를 넣지 않음. **부서는 요청마다 DB에서** 읽어 권한을 정함 → 부서 이동이 다음 요청부터 바로 반영 (테스트 `departmentIsReadFromDatabaseNotFromToken`)
+- **흔한 실수 (Gemini가 미리 짚음)**: `permitAll` 경로에서도 리소스 서버가 Authorization 헤더를 검사함 → 만료된 access 헤더가 붙은 로그아웃이 401로 막힘. `BearerTokenResolver`가 `/api/auth/**`에서 헤더를 읽지 않게 함 (테스트 `logoutWorksEvenWithExpiredAccessHeaderAndRevokesRefresh`)
+- **또 하나**: Security를 넣으면 Security 필터가 MVC보다 먼저 요청을 받으므로 CORS 설정도 `CorsConfigurationSource` 빈 한 곳으로 옮김 (예전 `WebConfig` 삭제)
+
 ## React (2026-11-24)
 
 - **한 줄**: 화면을 작은 조각(컴포넌트)으로 나누고, 상태(`state`)가 바뀌면 화면을 알아서 다시 그려 주는 UI 라이브러리.
