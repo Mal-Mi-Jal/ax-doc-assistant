@@ -87,7 +87,9 @@ export class HttpApiClient implements ApiClient {
     const message =
       typeof errorObj?.message === 'string' && errorObj.message.length > 0
         ? errorObj.message
-        : '잠시 후 다시 시도해 주세요.'
+        : code === 'NOT_FOUND'
+          ? '문서를 찾을 수 없어요'
+          : '잠시 후 다시 시도해 주세요.'
     const retryAfterSeconds =
       typeof errorObj?.retryAfterSeconds === 'number' ? errorObj.retryAfterSeconds : undefined
 
@@ -106,7 +108,11 @@ export class HttpApiClient implements ApiClient {
     if (!response.ok) {
       await this.throwResponseError(response)
     }
-    return (await response.json()) as T
+    try {
+      return (await response.json()) as T
+    } catch {
+      throw new ApiError(response.status, 'INTERNAL', '잠시 후 다시 시도해 주세요.')
+    }
   }
 
   login(request: LoginRequest): Promise<LoginResponse> {
@@ -123,11 +129,11 @@ export class HttpApiClient implements ApiClient {
     })
   }
 
-  async logout(refreshToken: string, accessToken: string | null): Promise<void> {
+  async logout(refreshToken: string, _accessToken: string | null): Promise<void> {
+    // api.md 2-1 (v1.2): 로그아웃은 Authorization 헤더 없이 본문의 refreshToken만으로 처리
     const response = await this.sendRequest('/api/auth/logout', {
       method: 'POST',
       body: { refreshToken },
-      accessToken,
     })
     if (!response.ok && response.status !== 204) {
       await this.throwResponseError(response)
