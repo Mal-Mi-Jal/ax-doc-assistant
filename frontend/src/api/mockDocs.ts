@@ -223,6 +223,11 @@ export const MOCK_DOCUMENTS: Record<string, MockStoredDocument> = {
       status: 'active',
       sections: [
         {
+          section: '개요',
+          content:
+            '- 참석: 박지현(팀장), 정예린, 문태윤, 윤수아, 한도현, 오지우 (6명)\n- 안건: 하반기 채용 계획, 채용 시즌 인사팀 근무 방식',
+        },
+        {
           section: '1. 하반기 채용 계획',
           content:
             '- 개발팀 2명(백엔드 1, 프론트엔드 1), 영업팀 1명 채용 요청이 들어옴. 대표 승인 완료\n- MOA-HIRE 공고는 9월 15일에 올리고 10월 5일에 마감 (3주)\n- 1차 면접관 교육 대상: 개발팀 신규 면접관 2명. 정예린이 9월 12일에 진행',
