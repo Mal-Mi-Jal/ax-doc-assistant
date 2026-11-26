@@ -16,7 +16,7 @@
 | 3일차 | ✅ | Claude: ingest (문서 40 / 조각 202, bge-m3) / Gemini: Vitest 10개 + 문서 보기 화면(mock), main `d7b3d2c` |
 | 4일차 | ✅ | Claude: 하이브리드 검색 + 유출 테스트 (테스트 26개, 유출 0, 1위 정답 90%) / Gemini: 유출 시험 질문 40개 (진짜 bge-m3로도 유출 0) + 백엔드 교차 검토 (보고 내용은 사용자 경유로 받을 것) |
 | 5일차 | ✅ | Claude: 답변 LLM(qwen2.5:7b) + 출처 검사 + 모름 ✅ (정답 78%·사람 확인 82%, 모름 95%, 유출 0) / Gemini: 검색 코드 교차 검토 9건 + 튜닝용 정답 검사 7건 → Claude가 반영 |
-| 6일차 | 🔄 진행 중 | Claude: JWT 로그인 + 실제 API 6개 ✅ (테스트 58개, 실제 서버로 부서별 답 확인) / Gemini: httpClient 테스트 + 실제 서버 모드 안내 |
+| 6일차 | 🔄 진행 중 | Claude: JWT 로그인 + 실제 API 6개 ✅ (테스트 58개, 실제 서버로 부서별 답 확인) / Gemini: httpClient 테스트 + 실제 서버 모드 안내 + mock을 v1.4에 맞춤 ✅ (화면 테스트 19개) |
 
 브랜치: Claude = `Mal-Mi-Jal/ax`, Gemini = `Mal-Mi-Jal/gemini-part`. 원격 저장소는 없고, push하지 않음.
 
@@ -205,6 +205,12 @@
 - c021, g020: 유지
 - 주의: g049·g050은 원본 `questions_by_gemini.csv`(Gemini 칸)는 그대로이고 **튜닝용 `questions.csv`만 고침**. c024·c025·c042는 원본 `questions_by_claude.csv`도 같이 고침. holdout은 다시 나누지 않음
 - 재평가: 검색 PENALIZE 폐지 섞임 0/6, 유출 0 / 답변은 질문별로 v2와 **완전히 같음** (temperature 0·seed 고정 재현성 확인), 테스트 47개 통과
+
+### 6일차 (2026-11-26, 커밋 `82521d6`, `0a23d1b`)
+- `httpClient.test.ts`: fetch를 가짜로 바꿔 api.md 모든 응답 모양 검사 → **진짜 버그 2개**: 200인데 JSON이 아닌 응답에서 화면이 죽음 / 로그아웃에 Authorization 헤더를 보냄 (v1.2와 다름) → 고침
+- README "실제 서버로 실행하기" (비밀번호는 적지 않음)
+- mock을 api.md v1.4·서버 코드에 맞춤: NOT_FOUND 문구, hr-meeting-2026-09 "개요" 절, **회전·로그아웃된 refresh 토큰 재사용 거절**, 빈 refreshToken은 400, 오류 문구를 서버와 글자까지 같게
+- Claude 확인: mock 문서 34개 절이 DB와 한 글자도 다르지 않음, 서버 오류 문구 6개가 mock에 그대로, 화면 테스트·빌드·린트 통과
 
 ## 4. 결정 기록
 
