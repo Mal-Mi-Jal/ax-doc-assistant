@@ -129,7 +129,12 @@ export function DocumentViewerModal({
             </div>
           </div>
 
-          <button type="button" className="ghost-button" onClick={onClose}>
+          <button
+            type="button"
+            className="ghost-button"
+            aria-label="문서 원문 보기 닫기"
+            onClick={onClose}
+          >
             닫기
           </button>
         </header>
@@ -157,6 +162,7 @@ export function DocumentViewerModal({
                 <button
                   type="button"
                   className="primary-button viewer-retry-btn"
+                  aria-label="문서 다시 불러오기"
                   onClick={() => void loadDocument()}
                 >
                   다시 시도
