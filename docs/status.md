@@ -16,7 +16,7 @@
 | 3일차 | ✅ | Claude: ingest (문서 40 / 조각 202, bge-m3) / Gemini: Vitest 10개 + 문서 보기 화면(mock), main `d7b3d2c` |
 | 4일차 | ✅ | Claude: 하이브리드 검색 + 유출 테스트 (테스트 26개, 유출 0, 1위 정답 90%) / Gemini: 유출 시험 질문 40개 (진짜 bge-m3로도 유출 0) + 백엔드 교차 검토 (보고 내용은 사용자 경유로 받을 것) |
 | 5일차 | ✅ | Claude: 답변 LLM(qwen2.5:7b) + 출처 검사 + 모름 ✅ (정답 78%·사람 확인 82%, 모름 95%, 유출 0) / Gemini: 검색 코드 교차 검토 9건 + 튜닝용 정답 검사 7건 → Claude가 반영 |
-| 6일차 | 🔄 진행 중 | Claude: JWT 로그인 + 실제 API 6개 ✅ (테스트 58개, 실제 서버로 부서별 답 확인) / Gemini: httpClient 테스트 + 실제 서버 모드 안내 + mock을 v1.4에 맞춤 ✅ (화면 테스트 19개) |
+| 6일차 | 🔄 진행 중 | Claude: JWT 로그인 + 실제 API 6개 ✅ (테스트 58개, 실제 서버로 부서별 답 확인) / Gemini: httpClient 테스트 + 실제 서버 모드 안내 + mock을 v1.4에 맞춤 ✅ (화면 테스트 18개) |
 
 브랜치: Claude = `Mal-Mi-Jal/ax`, Gemini = `Mal-Mi-Jal/gemini-part`. 원격 저장소는 없고, push하지 않음.
 
