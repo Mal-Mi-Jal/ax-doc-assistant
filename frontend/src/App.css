@@ -1,4 +1,12 @@
 /* 공통 상태 및 배지 */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
 .loading-screen {
   min-height: 100vh;
   display: flex;
@@ -271,14 +279,16 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   background: #f4f6f9;
+  overflow-x: hidden;
 }
 
 .chat-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   padding: 12px 24px;
   background: #ffffff;
   border-bottom: 1px solid #e4e7ec;
@@ -288,7 +298,11 @@
 .chat-header-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
+}
+
+.chat-header-titles {
   min-width: 0;
 }
 
@@ -297,6 +311,9 @@
   font-size: 1rem;
   font-weight: 700;
   color: #101828;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chat-subtitle {
@@ -486,10 +503,24 @@
 .status-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 9px;
+  gap: 5px;
+  padding: 3px 10px;
   border-radius: 999px;
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   font-weight: 700;
+  max-width: 100%;
+}
+
+.status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  font-size: 0.7rem;
+  font-weight: 800;
+  flex-shrink: 0;
 }
 
 .status-pill.status-answered {
@@ -497,14 +528,29 @@
   color: #166534;
 }
 
+.status-pill.status-answered .status-icon {
+  background: #16a34a;
+  color: #ffffff;
+}
+
 .status-pill.status-not-found {
   background: #e2e8f0;
   color: #334155;
 }
 
+.status-pill.status-not-found .status-icon {
+  background: #64748b;
+  color: #ffffff;
+}
+
 .status-pill.status-blocked {
   background: #fef3c7;
   color: #92400e;
+}
+
+.status-pill.status-blocked .status-icon {
+  background: #d97706;
+  color: #ffffff;
 }
 
 .status-desc {
@@ -754,6 +800,65 @@
   margin: 0 auto;
 }
 
+.retry-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 0.84rem;
+}
+
+.retry-banner-message {
+  font-weight: 500;
+}
+
+.retry-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.retry-banner-btn {
+  padding: 5px 10px;
+  border: none;
+  border-radius: 7px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.retry-banner-btn:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.retry-banner-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.retry-banner-close {
+  padding: 5px 8px;
+  border: 1px solid #fca5a5;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #991b1b;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.retry-banner-close:hover {
+  background: #fee2e2;
+}
+
 .composer-box {
   display: flex;
   flex-direction: column;
@@ -1001,15 +1106,75 @@
 
 @media (max-width: 640px) {
   .chat-header {
-    padding: 10px 14px;
+    padding: 10px 12px;
     flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .chat-header-left {
+    flex: 1 1 100%;
+  }
+
+  .chat-header-right {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .user-badge {
+    align-items: flex-start;
   }
 
   .chat-subtitle {
     display: none;
   }
 
+  .chat-main {
+    padding: 14px 10px;
+  }
+
+  .welcome-box {
+    padding: 18px 14px;
+  }
+
+  .sample-list {
+    grid-template-columns: 1fr;
+  }
+
+  .user-bubble {
+    max-width: 88%;
+  }
+
+  .assistant-card {
+    max-width: 100%;
+    padding: 14px;
+  }
+
+  .citation-chip {
+    max-width: 100%;
+    flex-wrap: wrap;
+    border-radius: 12px;
+  }
+
+  .composer-footer {
+    padding: 10px 10px 14px;
+  }
+
+  .login-card {
+    padding: 22px 18px;
+  }
+
   .demo-grid {
     grid-template-columns: 1fr;
+  }
+
+  .viewer-panel {
+    max-height: 90vh;
+  }
+
+  .viewer-header,
+  .viewer-body {
+    padding-left: 14px;
+    padding-right: 14px;
   }
 }

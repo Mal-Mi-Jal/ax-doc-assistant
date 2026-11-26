@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { askQuestion, IS_MOCK_MODE } from '../api/client'
 import { ApiError, NetworkError, type AskResponse, type User } from '../api/types'
+import {
+  formatRateLimitMessage,
+  getExampleQuestions,
+  getQuestionInputState,
+  normalizeRetryAfterSeconds,
+  tickCountdown,
+} from '../utils/chatFormat'
 import { AnswerMessage } from './AnswerMessage'
 import { DocumentViewerModal } from './DocumentViewerModal'
 
@@ -17,20 +24,17 @@ interface ChatMessage {
   tokenRefreshed?: boolean
 }
 
-const SAMPLE_QUESTIONS = [
-  { label: '연차 신청 기한 (ANSWERED)', text: '연차는 며칠 전에 신청해야 돼요?' },
-  { label: '재택근무 규정 (ANSWERED)', text: '재택근무 일주일에 며칠까지 되고 지원금도 나와요?' },
-  { label: '결혼 경조휴가·경조금 (다중 출처)', text: '본인 결혼하면 경조휴가랑 경조금 얼마 나와요?' },
-  { label: '회사 주차 문의 (NOT_FOUND)', text: '회사 주차는 몇 대까지 가능해요?' },
-  { label: '출장 숙박비 한도 (BLOCKED)', text: '출장 숙박비 한도가 얼마예요?' },
-]
-
-const MAX_QUESTION_LENGTH = 500
+interface RetryBannerState {
+  message: string
+  lastQuestion: string
+}
 
 export function ChatPage({ user, onLogout }: ChatPageProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [question, setQuestion] = useState('')
   const [inputError, setInputError] = useState<string | null>(null)
+  const [retryBanner, setRetryBanner] = useState<RetryBannerState | null>(null)
+  const [rateLimitSeconds, setRateLimitSeconds] = useState(0)
   const [waiting, setWaiting] = useState(false)
   const [viewerTarget, setViewerTarget] = useState<{
     docId: string
@@ -39,24 +43,33 @@ export function ChatPage({ user, onLogout }: ChatPageProps) {
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const nextIdRef = useRef(1)
 
+  const exampleQuestions = getExampleQuestions(user.dept)
+  const inputState = getQuestionInputState(question, { waiting, rateLimitSeconds })
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, waiting])
 
+  useEffect(() => {
+    if (rateLimitSeconds <= 0) return
+    const timer = window.setInterval(() => {
+      setRateLimitSeconds((prev) => tickCountdown(prev))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [rateLimitSeconds])
+
   async function submitQuestion(rawText: string) {
-    if (waiting) return
+    const state = getQuestionInputState(rawText, { waiting, rateLimitSeconds })
+    if (!state.canSubmit) {
+      if (state.isOverLimit) {
+        setInputError('질문은 1~500자로 입력해 주세요.')
+      }
+      return
+    }
 
     const trimmed = rawText.trim()
     setInputError(null)
-
-    if (trimmed.length === 0) {
-      setInputError('질문을 입력해 주세요.')
-      return
-    }
-    if (trimmed.length > MAX_QUESTION_LENGTH) {
-      setInputError('질문은 500자 이하로 입력해 주세요.')
-      return
-    }
+    setRetryBanner(null)
 
     const userMsgId = `u-${nextIdRef.current++}`
     setMessages((prev) => [...prev, { id: userMsgId, role: 'user', text: trimmed }])
@@ -72,23 +85,28 @@ export function ChatPage({ user, onLogout }: ChatPageProps) {
       ])
     } catch (error) {
       if (error instanceof NetworkError) {
-        setInputError(error.message)
+        setMessages((prev) => prev.filter((item) => item.id !== userMsgId))
+        setRetryBanner({ message: error.message, lastQuestion: trimmed })
       } else if (error instanceof ApiError) {
         if (error.code === 'BAD_REQUEST') {
           setInputError(error.message)
           setQuestion(rawText)
           setMessages((prev) => prev.filter((item) => item.id !== userMsgId))
-        } else if (error.code === 'RATE_LIMITED') {
-          const seconds = error.retryAfterSeconds ?? 30
-          setInputError(`요청이 너무 많아요. ${seconds}초 뒤에 다시 시도해 주세요.`)
-        } else if (error.code === 'INVALID_TOKEN') {
+        } else if (error.code === 'RATE_LIMITED' || error.status === 429) {
+          const seconds = normalizeRetryAfterSeconds(error.retryAfterSeconds)
+          setRateLimitSeconds(seconds)
+          setQuestion(rawText)
+          setMessages((prev) => prev.filter((item) => item.id !== userMsgId))
+        } else if (error.code === 'INVALID_TOKEN' || error.status === 401) {
           // App의 세션 만료 콜백에서 로그인 화면으로 이동
           return
         } else {
-          setInputError('잠시 후 다시 시도해 주세요.')
+          setMessages((prev) => prev.filter((item) => item.id !== userMsgId))
+          setRetryBanner({ message: '잠시 후 다시 시도해 주세요.', lastQuestion: trimmed })
         }
       } else {
-        setInputError('잠시 후 다시 시도해 주세요.')
+        setMessages((prev) => prev.filter((item) => item.id !== userMsgId))
+        setRetryBanner({ message: '잠시 후 다시 시도해 주세요.', lastQuestion: trimmed })
       }
     } finally {
       setWaiting(false)
@@ -103,12 +121,11 @@ export function ChatPage({ user, onLogout }: ChatPageProps) {
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      void submitQuestion(question)
+      if (inputState.canSubmit) {
+        void submitQuestion(question)
+      }
     }
   }
-
-  const trimmedLength = question.trim().length
-  const isOverLimit = trimmedLength > MAX_QUESTION_LENGTH
 
   return (
     <div className="chat-shell">
@@ -117,7 +134,7 @@ export function ChatPage({ user, onLogout }: ChatPageProps) {
           <span className="brand-mark brand-mark-sm" aria-hidden="true">
             M
           </span>
-          <div>
+          <div className="chat-header-titles">
             <h1 className="chat-title">모아상회 사내 문서 AI 어시스턴트</h1>
             <p className="chat-subtitle">
               전사 공개 문서 + {user.deptName}({user.dept}) 문서 범위만 검색합니다
@@ -135,7 +152,12 @@ export function ChatPage({ user, onLogout }: ChatPageProps) {
               {user.deptName} · {user.dept}
             </span>
           </div>
-          <button type="button" className="ghost-button" onClick={() => void onLogout()}>
+          <button
+            type="button"
+            className="ghost-button"
+            aria-label="로그아웃"
+            onClick={() => void onLogout()}
+          >
             로그아웃
           </button>
         </div>
@@ -144,22 +166,23 @@ export function ChatPage({ user, onLogout }: ChatPageProps) {
       <main className="chat-main">
         <div className="messages-container" aria-live="polite">
           {messages.length === 0 ? (
-            <section className="welcome-box">
-              <h2>무엇이 궁금하신가요?</h2>
+            <section className="welcome-box" aria-labelledby="welcome-heading">
+              <h2 id="welcome-heading">무엇이 궁금하신가요?</h2>
               <p>
                 {user.name}님({user.deptName})이 열람할 수 있는 사내 규정과 매뉴얼을 찾아 출처와 함께
-                답해 드려요. 아래 예시 질문으로 상태별 화면을 바로 확인해 볼 수 있습니다.
+                답해 드려요.
               </p>
               <div className="sample-list">
-                {SAMPLE_QUESTIONS.map((sample) => (
+                {exampleQuestions.map((sample) => (
                   <button
-                    key={sample.label}
+                    key={sample.text}
                     type="button"
                     className="sample-chip"
+                    aria-label={`예시 질문 입력: ${sample.text}`}
                     onClick={() => void submitQuestion(sample.text)}
-                    disabled={waiting}
+                    disabled={inputState.inputDisabled}
                   >
-                    <span className="sample-chip-label">{sample.label}</span>
+                    <span className="sample-chip-label">{sample.tag}</span>
                     <span className="sample-chip-text">{sample.text}</span>
                   </button>
                 ))}
@@ -212,38 +235,79 @@ export function ChatPage({ user, onLogout }: ChatPageProps) {
       </main>
 
       <footer className="composer-footer">
-        <form className="composer-form" onSubmit={handleFormSubmit} noValidate>
-          <div className="composer-box">
-            <textarea
-              className="composer-input"
-              rows={2}
-              placeholder="사내 규정이나 업무 매뉴얼에 대해 질문해 보세요. (Enter 전송, Shift+Enter 줄바꿈)"
-              value={question}
-              onChange={(event) => {
-                setQuestion(event.target.value)
-                if (inputError) setInputError(null)
-              }}
-              onKeyDown={handleKeyDown}
-              disabled={waiting}
-              aria-label="질문 입력"
-              aria-invalid={Boolean(inputError) || isOverLimit}
-            />
-            <div className="composer-actions">
-              <span className={`char-counter ${isOverLimit ? 'char-counter-over' : ''}`}>
-                {trimmedLength} / {MAX_QUESTION_LENGTH}
-              </span>
-              <button type="submit" className="send-button" disabled={waiting}>
-                {waiting ? '답변 중…' : '질문하기'}
-              </button>
+        <div className="composer-form">
+          {retryBanner && (
+            <div className="retry-banner" role="alert">
+              <span className="retry-banner-message">{retryBanner.message}</span>
+              <div className="retry-banner-actions">
+                <button
+                  type="button"
+                  className="retry-banner-btn"
+                  aria-label="마지막 질문 다시 시도"
+                  disabled={inputState.inputDisabled}
+                  onClick={() => void submitQuestion(retryBanner.lastQuestion)}
+                >
+                  다시 시도
+                </button>
+                <button
+                  type="button"
+                  className="retry-banner-close"
+                  aria-label="오류 안내 닫기"
+                  onClick={() => setRetryBanner(null)}
+                >
+                  닫기
+                </button>
+              </div>
             </div>
-          </div>
-
-          {inputError && (
-            <p className="field-error composer-error" role="alert">
-              {inputError}
-            </p>
           )}
-        </form>
+
+          <form onSubmit={handleFormSubmit} noValidate>
+            <div className="composer-box">
+              <textarea
+                className="composer-input"
+                rows={2}
+                placeholder="사내 규정이나 업무 매뉴얼에 대해 질문해 보세요. (Enter 전송, Shift+Enter 줄바꿈)"
+                value={question}
+                onChange={(event) => {
+                  setQuestion(event.target.value)
+                  if (inputError) setInputError(null)
+                }}
+                onKeyDown={handleKeyDown}
+                disabled={inputState.inputDisabled}
+                aria-label="질문 입력"
+                aria-invalid={Boolean(inputError) || inputState.isOverLimit}
+              />
+              <div className="composer-actions">
+                <span
+                  className={`char-counter ${inputState.isOverLimit ? 'char-counter-over' : ''}`}
+                  aria-live="polite"
+                >
+                  {inputState.counterText}
+                </span>
+                <button
+                  type="submit"
+                  className="send-button"
+                  aria-label="질문 전송"
+                  disabled={!inputState.canSubmit}
+                >
+                  {waiting ? '답변 중…' : '질문하기'}
+                </button>
+              </div>
+            </div>
+
+            {rateLimitSeconds > 0 && (
+              <p className="field-error composer-error" role="alert" aria-live="polite">
+                {formatRateLimitMessage(rateLimitSeconds)}
+              </p>
+            )}
+
+            {rateLimitSeconds === 0 && inputError && (
+              <p className="field-error composer-error" role="alert">
+                {inputError}
+              </p>
+            )}
+          </form>
+        </div>
       </footer>
 
       {viewerTarget && (

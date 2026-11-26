@@ -97,6 +97,7 @@ export default function App() {
           <button
             type="button"
             className="primary-button"
+            aria-label="서버 연결 다시 시도"
             onClick={() => void runRestoreSession()}
           >
             다시 시도

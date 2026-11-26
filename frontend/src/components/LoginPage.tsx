@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { IS_MOCK_MODE, login } from '../api/client'
 import { DEMO_USERS } from '../api/mockClient'
 import { ApiError, NetworkError, type User } from '../api/types'
@@ -15,6 +15,7 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
   const [password, setPassword] = useState('')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const passwordInputRef = useRef<HTMLInputElement | null>(null)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -43,10 +44,8 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
 
   function handleSelectDemo(demoId: string) {
     setEmployeeId(demoId)
-    if (IS_MOCK_MODE && !password) {
-      setPassword('demo1234')
-    }
     setErrorMessage(null)
+    passwordInputRef.current?.focus()
   }
 
   return (
@@ -97,6 +96,7 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
               비밀번호
             </label>
             <input
+              ref={passwordInputRef}
               id="password"
               name="password"
               type="password"
@@ -115,14 +115,19 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
             </p>
           )}
 
-          <button type="submit" className="primary-button" disabled={submitting}>
+          <button
+            type="submit"
+            className="primary-button"
+            aria-label="로그인"
+            disabled={submitting}
+          >
             {submitting ? '로그인 확인 중…' : '로그인'}
           </button>
         </form>
 
-        <section className="demo-panel" aria-label="데모 계정 선택">
+        <section className="demo-panel" aria-label="데모 사번 안내">
           <div className="demo-panel-header">
-            <span className="demo-panel-title">로컬 데모 계정</span>
+            <span className="demo-panel-title">데모 사번 (부서별 권한 확인)</span>
             <span className={`mode-badge ${IS_MOCK_MODE ? 'mode-mock' : 'mode-live'}`}>
               {IS_MOCK_MODE ? 'Mock API' : '실제 서버'}
             </span>
@@ -133,6 +138,7 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
                 key={account.employeeId}
                 type="button"
                 className={`demo-chip ${employeeId === account.employeeId ? 'demo-chip-active' : ''}`}
+                aria-label={`데모 사번 ${account.employeeId} (${account.deptName}) 선택`}
                 onClick={() => handleSelectDemo(account.employeeId)}
                 disabled={submitting}
               >
@@ -143,11 +149,11 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
               </button>
             ))}
           </div>
-          {IS_MOCK_MODE && (
-            <p className="demo-hint">
-              Mock 모드에서는 위 4개 사번에 비어 있지 않은 아무 비밀번호나 입력하면 로그인됩니다.
-            </p>
-          )}
+          <p className="demo-hint">
+            {IS_MOCK_MODE
+              ? 'Mock 모드: 사번을 선택한 뒤 비어 있지 않은 비밀번호를 입력해 주세요.'
+              : '실제 서버 모드: 로컬 환경에서 설정한 데모 비밀번호를 직접 입력해 주세요.'}
+          </p>
         </section>
       </main>
     </div>
