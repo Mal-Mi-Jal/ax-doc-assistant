@@ -71,10 +71,18 @@ public class SearchService {
     private final TransactionTemplate tx;
     private final EmbeddingModel embeddingModel;
 
-    public SearchService(JdbcTemplate jdbc, TransactionTemplate tx, EmbeddingModel embeddingModel) {
+    /**
+     * 자기 부서 전용 문서 점수에 곱하는 값 (9일차 실험, 기본 1.0 = 가산점 없음). 볼 수 있는 부서 문서는 언제나 자기 부서 것이라
+     * dept가 있는 조각에만 곱하면 됨. 부서 특례(영업 숙박 12만 원 등)가 전사 규정보다 위로 오게 하려는 시도
+     */
+    private final double ownDeptBoost;
+
+    public SearchService(JdbcTemplate jdbc, TransactionTemplate tx, EmbeddingModel embeddingModel,
+                         @org.springframework.beans.factory.annotation.Value("${app.search.own-dept-boost:1.0}") double ownDeptBoost) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.embeddingModel = embeddingModel;
+        this.ownDeptBoost = ownDeptBoost;
     }
 
     public List<Hit> search(String question, AccessScope scope, Options options) {
@@ -147,7 +155,7 @@ public class SearchService {
         return jdbc.query(sql, ROW, scope.dept(), KeywordTokenizer.toPgArray(tokens), limit);
     }
 
-    private static List<Hit> fuse(List<Row> vector, List<Row> keyword, Options options) {
+    private List<Hit> fuse(List<Row> vector, List<Row> keyword, Options options) {
         Map<Long, Row> rows = new HashMap<>();
         Map<Long, Integer> vRank = new HashMap<>();
         Map<Long, Integer> kRank = new HashMap<>();
@@ -166,6 +174,9 @@ public class SearchService {
             double score = (vr == null ? 0 : 1.0 / (RRF_K + vr)) + (kr == null ? 0 : 1.0 / (RRF_K + kr));
             if (options.retired() == RetiredPolicy.PENALIZE && "retired".equals(r.status)) {
                 score *= RETIRED_PENALTY;
+            }
+            if (r.dept != null) {
+                score *= ownDeptBoost;
             }
             hits.add(new Hit(r.chunkId, r.docId, r.title, r.visibility, r.dept, r.status, r.section, r.content, vr, kr,
                     r.vectorScore, score));
