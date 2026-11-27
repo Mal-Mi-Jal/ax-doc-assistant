@@ -7,6 +7,7 @@ import java.text.Normalizer;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 
 import org.slf4j.Logger;
@@ -53,12 +54,30 @@ public class AnswerCache {
         this.enabled = enabled;
     }
 
-    public Optional<AskResult> get(AccessScope scope, String question) {
+    /**
+     * 캐시 키. 조회할 때 한 번 만들고 <b>저장할 때도 같은 키</b>를 쓴다 (Gemini 검토 HIGH: 답을 만드는 1~3초 사이 문서 권한이 바뀌어
+     * 버전이 올라가면, 저장 때 키를 다시 만들면 옛 답이 새 버전에 들어감 → 같은 키를 쓰면 옛 버전 키에 저장돼 아무도 안 읽음).
+     * Redis가 안 되면 null (캐시 없이 진행)
+     */
+    public String keyFor(AccessScope scope, String question) {
         if (!enabled) {
+            return null;
+        }
+        try {
+            List<String> v = redis.opsForValue().multiGet(List.of(VERSION_KEY + "PUBLIC", VERSION_KEY + scope.dept()));  // 왕복 한 번
+            return "ask:cache:" + scope.dept() + ":p" + num(v.get(0)) + ":d" + num(v.get(1)) + ":" + hash(normalize(question));
+        } catch (RuntimeException e) {
+            log.warn("캐시 키 만들기 실패(Redis) → 캐시 없이 진행: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    public Optional<AskResult> get(String key) {
+        if (key == null) {
             return Optional.empty();
         }
         try {
-            String v = redis.opsForValue().get(key(scope, question));
+            String v = redis.opsForValue().get(key);
             return v == null ? Optional.empty() : Optional.of(json.readValue(v, AskResult.class));
         } catch (RuntimeException e) {
             log.warn("캐시 읽기 실패 → 캐시 없이 진행: {}", e.getMessage());  // Redis가 잠깐 안 돼도 답은 나가야 함
@@ -66,15 +85,20 @@ public class AnswerCache {
         }
     }
 
-    public void put(AccessScope scope, String question, AskResult result) {
-        if (!enabled || result.status() == AskResult.Status.BLOCKED) {
+    public void put(String key, AskResult result) {
+        if (key == null || result.status() == AskResult.Status.BLOCKED) {
             return;
         }
         try {
-            redis.opsForValue().set(key(scope, question), json.writeValueAsString(result), ttl);  // 만료 꼭 (안 붙이면 계속 쌓임)
+            redis.opsForValue().set(key, json.writeValueAsString(result), ttl);  // 만료 꼭 (안 붙이면 계속 쌓임)
         } catch (RuntimeException e) {
             log.warn("캐시 저장 실패: {}", e.getMessage());
         }
+    }
+
+    /** 편의용 (테스트·한 번에 쓰는 곳): 그때그때 키를 만듦 */
+    public Optional<AskResult> get(AccessScope scope, String question) {
+        return get(keyFor(scope, question));
     }
 
     /**
@@ -90,12 +114,7 @@ public class AnswerCache {
         }
     }
 
-    String key(AccessScope scope, String question) {
-        return "ask:cache:" + scope.dept() + ":p" + version("PUBLIC") + ":d" + version(scope.dept()) + ":" + hash(normalize(question));
-    }
-
-    private long version(String scope) {
-        String v = redis.opsForValue().get(VERSION_KEY + scope);
+    private static long num(String v) {
         return v == null ? 0 : Long.parseLong(v);
     }
 

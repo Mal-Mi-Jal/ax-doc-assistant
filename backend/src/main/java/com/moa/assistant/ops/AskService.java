@@ -36,7 +36,8 @@ public class AskService {
         AccessScope scope = new AccessScope(user.dept());
         long start = System.currentTimeMillis();
 
-        var hit = cache.get(scope, question);
+        String key = cache.keyFor(scope, question);  // 조회·저장이 같은 키 (생성 중 버전이 올라도 새 버전 키를 오염시키지 않음)
+        var hit = cache.get(key);
         if (hit.isPresent()) {
             AskResult r = hit.get();
             AskResult served = new AskResult(r.status(), r.answer(), r.citations(),
@@ -46,7 +47,7 @@ public class AskService {
         }
 
         Trace t = answers.askWithTrace(question, scope, null);
-        cache.put(scope, question, t.result());
+        cache.put(key, t.result());
         logs.save(entry(user, question, t.result(), t.topScore(), t.reason(), t.retrievedDocIds()));
         return t.result();
     }

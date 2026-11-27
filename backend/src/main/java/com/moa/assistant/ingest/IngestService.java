@@ -95,49 +95,69 @@ public class IngestService {
         List<String> changed = new ArrayList<>();
         Set<String> changedScopes = new java.util.TreeSet<>();  // 답변 캐시를 무효로 할 권한 범위
 
-        for (MarkdownDocument doc : docs) {
-            String[] old = existing.get(doc.id());
-            if (old != null && doc.contentHash().equals(old[0])) {
-                if (!doc.sourcePath().equals(old[1])) {
-                    // 내용은 같고 파일 이름·위치만 바뀜 → 임베딩 없이 경로만 (폴더가 바뀌면 권한도 바뀌어 해시가 달라지므로 여기 안 옴)
-                    jdbc.update("UPDATE documents SET source_path = ? WHERE id = ?", doc.sourcePath(), doc.id());
-                    moved++;
-                    log.info("ingest 경로만 갱신 {} → {}", old[1], doc.sourcePath());
-                } else {
-                    unchanged++;
+        // 저장 중 하나라도 실패해도, 이미 DB에 들어간 문서의 캐시는 반드시 무효로 (finally).
+        // 안 그러면 다음 실행 땐 "그대로"로 건너뛰어 무효화가 영영 안 됨 (Gemini 검토 HIGH, 2026-11-27)
+        List<String> removed = List.of();
+        try {
+            for (MarkdownDocument doc : docs) {
+                String[] old = existing.get(doc.id());
+                if (old != null && doc.contentHash().equals(old[0])) {
+                    if (!doc.sourcePath().equals(old[1])) {
+                        // 내용은 같고 파일 이름·위치만 바뀜 → 임베딩 없이 경로만 (폴더가 바뀌면 권한도 바뀌어 해시가 달라지므로 여기 안 옴)
+                        jdbc.update("UPDATE documents SET source_path = ? WHERE id = ?", doc.sourcePath(), doc.id());
+                        moved++;
+                        log.info("ingest 경로만 갱신 {} → {}", old[1], doc.sourcePath());
+                    } else {
+                        unchanged++;
+                    }
+                    continue;
                 }
-                continue;
+                String oldHash = old == null ? null : old[0];
+                List<DocumentChunk> chunks = chunksById.get(doc.id());
+                List<float[]> vectors = embed(doc, chunks);  // 느린 Ollama 호출은 트랜잭션 밖에서
+                tx.executeWithoutResult(status -> save(doc, chunks, vectors));
+                chunkCount += chunks.size();
+                changed.add(doc.id());
+                changedScopes.add(doc.dept() == null ? "PUBLIC" : doc.dept());  // 새 범위
+                if (old != null) {
+                    changedScopes.add(old[2]);  // 옛 범위도 (전사 → 인사 전용으로 옮긴 문서면 전사 캐시도 무효)
+                }
+                if (oldHash == null) {
+                    added++;
+                } else {
+                    updated++;
+                }
+                log.info("ingest {} {} ({}개 조각)", oldHash == null ? "추가" : "갱신", doc.id(), chunks.size());
             }
-            String oldHash = old == null ? null : old[0];
-            List<DocumentChunk> chunks = chunksById.get(doc.id());
-            List<float[]> vectors = embed(doc, chunks);  // 느린 Ollama 호출은 트랜잭션 밖에서
-            tx.executeWithoutResult(status -> save(doc, chunks, vectors));
-            chunkCount += chunks.size();
-            changed.add(doc.id());
-            changedScopes.add(doc.dept() == null ? "PUBLIC" : doc.dept());  // 새 범위
-            if (old != null) {
-                changedScopes.add(old[2]);  // 옛 범위도 (전사 → 인사 전용으로 옮긴 문서면 전사 캐시도 무효)
-            }
-            if (oldHash == null) {
-                added++;
-            } else {
-                updated++;
-            }
-            log.info("ingest {} {} ({}개 조각)", oldHash == null ? "추가" : "갱신", doc.id(), chunks.size());
-        }
 
-        // 10일차 메모 (Gemini 검토): 관리자 업로드가 생기면 이 "폴더에 없으면 삭제"가 업로드 문서를 지울 수 있음
-        // → 업로드 문서와 폴더 문서를 구분하거나 advisory lock으로 직렬화할 것
-        List<String> removed = existing.keySet().stream().filter(id -> !seen.contains(id)).sorted().toList();
-        for (String id : removed) {
-            jdbc.update("DELETE FROM documents WHERE id = ?", id);
-            changedScopes.add(existing.get(id)[2]);
-            log.info("ingest 삭제 {}", id);
+            // 10일차 메모 (Gemini 검토): 관리자 업로드가 생기면 이 "폴더에 없으면 삭제"가 업로드 문서를 지울 수 있음
+            // → 업로드 문서와 폴더 문서를 구분하거나 advisory lock으로 직렬화할 것
+            removed = existing.keySet().stream().filter(id -> !seen.contains(id)).sorted().toList();
+            for (String id : removed) {
+                jdbc.update("DELETE FROM documents WHERE id = ?", id);
+                changedScopes.add(existing.get(id)[2]);
+                log.info("ingest 삭제 {}", id);
+            }
+            changed.addAll(removed);
+        } finally {
+            // 답변 캐시 무효화 (원칙 2): 바뀐 범위의 버전을 올림 → 그 범위가 들어간 캐시 키는 다시 쓰이지 않음 (8일차)
+            invalidate(changedScopes);
         }
-        changed.addAll(removed);
-        // 답변 캐시 무효화 (원칙 2): 바뀐 범위의 버전을 올림 → 그 범위가 들어간 캐시 키는 다시 쓰이지 않음 (8일차)
-        cache.bumpVersions(changedScopes);
         return new IngestReport(added, updated, unchanged, moved, removed.size(), chunkCount, List.copyOf(changed));
+    }
+
+    /** 캐시 무효화. Redis가 안 되면 크게 남김: DB는 이미 바뀌어 다음 실행이 다시 해 주지 않으므로 사람이 직접 쳐야 함 */
+    private void invalidate(java.util.Collection<String> scopes) {
+        if (scopes.isEmpty()) {
+            return;
+        }
+        try {
+            cache.bumpVersions(scopes);
+        } catch (RuntimeException e) {
+            log.error("답변 캐시 무효화 실패 (Redis) — 옛 답이 최대 24시간 남을 수 있음. Redis가 돌아오면 직접 실행: {}",
+                    scopes.stream().map(x -> "redis-cli INCR ask:version:" + x).toList(), e);
+            throw e;
+        }
     }
 
     private List<float[]> embed(MarkdownDocument doc, List<DocumentChunk> chunks) {

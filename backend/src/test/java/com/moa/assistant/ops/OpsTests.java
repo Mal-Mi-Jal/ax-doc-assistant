@@ -201,6 +201,143 @@ class OpsTests {
         assertThat(redis.getExpire(keys.iterator().next())).isBetween(1L, 65L);
     }
 
+
+    // ---- Gemini 8일차 ops 검토에서 짚은 공백 (2026-11-27) ----
+
+    @Autowired
+    tools.jackson.databind.json.JsonMapper json;
+
+    @Autowired
+    org.springframework.transaction.support.TransactionTemplate tx;
+
+    @Autowired
+    com.moa.assistant.FakeEmbeddingConfiguration.FakeEmbeddingModel fakeEmbedding;
+
+    @Test
+    void versionBumpDuringGenerationDoesNotPolluteTheNewVersion() {
+        // 답을 만드는 도중 전사 문서가 바뀜(버전 올라감) → 옛 답은 옛 키에 저장돼야 하고, 다음 질문은 새로 계산해야 함
+        String q = "연차 신청 시기";
+        chat = new CitingChatModel() {
+            @Override
+            public ChatResponse call(Prompt prompt) {
+                cache.bumpVersions(List.of("PUBLIC"));  // 생성 중에 ingest가 끼어든 상황
+                return super.call(prompt);
+            }
+        };
+        askService = new AskService(rateLimiter, cache, new AnswerService(search, chat, -1.0, 5), logs);
+        askService.ask(DEV, q);
+        chat = new CitingChatModel();
+        askService = new AskService(rateLimiter, cache, new AnswerService(search, chat, -1.0, 5), logs);
+        assertThat(askService.ask(DEV, q).meta().cached()).as("옛 답이 새 버전 키에 들어가면 안 됨").isFalse();
+    }
+
+    @Test
+    void redisOutageStillAnswersButLoginFailsClosed() {
+        var factory = new org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory(
+                new org.springframework.data.redis.connection.RedisStandaloneConfiguration("localhost", 1),
+                org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration.builder()
+                        .commandTimeout(java.time.Duration.ofMillis(500)).build());
+        factory.afterPropertiesSet();
+        factory.start();
+        try {
+            StringRedisTemplate dead = new StringRedisTemplate(factory);
+            RateLimiter deadLimiter = new RateLimiter(dead, 10, 5);
+            AnswerCache deadCache = new AnswerCache(dead, json, java.time.Duration.ofHours(24), true);
+            AskService outage = new AskService(deadLimiter, deadCache, new AnswerService(search, chat, -1.0, 5), logs);
+            // 질문은 Redis 없이도 답이 나가야 함 (사용량 제한·캐시는 통과하고 경고만)
+            AskResult r = outage.ask(DEV, "연차 신청 시기");
+            assertThat(r.status()).isEqualTo(AskResult.Status.ANSWERED);
+            assertThat(r.meta().cached()).isFalse();
+            // 로그인은 막는 쪽 (refresh 토큰을 Redis에 저장해야 해서 어차피 Redis 없이는 못 함)
+            assertThatThrownBy(() -> deadLimiter.beginLoginAttempt("dev01")).isInstanceOf(RuntimeException.class)
+                    .isNotInstanceOf(RateLimiter.RateLimitedException.class);
+        } finally {
+            factory.destroy();
+        }
+    }
+
+    @Test
+    void askServiceItselfEnforcesTheLimitAndCacheEntriesExpire() {
+        UserAccount u = new UserAccount(9, "rl-svc-" + System.nanoTime(), "테스트", "DEV", "x");
+        for (int i = 0; i < 10; i++) {
+            askService.ask(u, "질문 " + i);
+        }
+        assertThatThrownBy(() -> askService.ask(u, "질문 10")).isInstanceOf(RateLimiter.RateLimitedException.class);
+        Set<String> cacheKeys = redis.keys("ask:cache:DEV:*");
+        assertThat(cacheKeys).isNotEmpty();
+        assertThat(cacheKeys).allSatisfy(k -> assertThat(redis.getExpire(k)).isBetween(1L, 24L * 3600));
+    }
+
+    @Test
+    void loginAttemptsAreCountedBeforeThePasswordCheckAndResetOnSuccess() {
+        String id = "login-" + System.nanoTime();
+        for (int i = 0; i < 5; i++) {
+            rateLimiter.beginLoginAttempt(id);  // 비밀번호 비교 전에 셈 → 동시 요청도 5개까지만 BCrypt로
+        }
+        assertThatThrownBy(() -> rateLimiter.beginLoginAttempt(id)).isInstanceOf(RateLimiter.RateLimitedException.class);
+        String other = "login-ok-" + System.nanoTime();
+        rateLimiter.beginLoginAttempt(other);
+        rateLimiter.loginSucceeded(other);  // 성공하면 초기화 → 실패만 쌓임
+        assertThat(redis.keys("rate:login-fail:" + other + ":*")).isEmpty();
+    }
+
+    @Test
+    void ownDepartmentChangeInvalidatesOnlyThatDepartment() {
+        String q = "연차 신청 시기";
+        UserAccount sales = SALES;
+        askService.ask(DEV, q);
+        askService.ask(sales, q);
+        cache.bumpVersions(List.of("DEV"));  // 개발 문서만 바뀜 (키에서 :d<부서 버전>이 빠지면 이 테스트가 실패)
+        assertThat(askService.ask(DEV, q).meta().cached()).isFalse();
+        assertThat(askService.ask(sales, q).meta().cached()).isTrue();
+    }
+
+    @Test
+    void notFoundAnswersAreCachedToo() {
+        AskService strict = new AskService(rateLimiter, cache, new AnswerService(search, chat, 0.99, 5), logs);
+        assertThat(strict.ask(DEV, "회사 주차 몇 대").status()).isEqualTo(AskResult.Status.NOT_FOUND);
+        assertThat(strict.ask(DEV, "회사 주차 몇 대").meta().cached()).isTrue();
+    }
+
+    @Test
+    void ingestFailurePartwayStillInvalidatesWhatWasAlreadySaved(@TempDir Path repo) throws IOException {
+        Path docs = repo.resolve("data/docs");
+        Path source = REPO.resolve("data/docs");
+        try (Stream<Path> st = Files.walk(source)) {
+            for (Path p : st.toList()) {
+                Path t = docs.resolve(source.relativize(p).toString());
+                if (Files.isDirectory(p)) {
+                    Files.createDirectories(t);
+                } else {
+                    Files.copy(p, t);
+                }
+            }
+        }
+        ingest.ingestAll(docs, repo);
+        Map<String, Long> before = versions();
+        // 문서는 경로 순서(dev → fin → hr …)로 처리됨: 개발 문서(먼저 저장됨) + 인사 문서(나중에 임베딩에서 실패) 수정
+        Path dev = docs.resolve("dev/dev-oncall.md");
+        Files.writeString(dev, Files.readString(dev) + "\n추가 문장\n");
+        Path hr = docs.resolve("hr/hr-discipline.md");
+        Files.writeString(hr, Files.readString(hr) + "\n임베딩실패표시\n");
+        var failing = new com.moa.assistant.FakeEmbeddingConfiguration.FakeEmbeddingModel() {
+            @Override
+            public org.springframework.ai.embedding.EmbeddingResponse call(org.springframework.ai.embedding.EmbeddingRequest request) {
+                if (request.getInstructions().stream().anyMatch(t -> t.contains("임베딩실패표시"))) {
+                    throw new IllegalStateException("Ollama가 중간에 죽은 상황");
+                }
+                return super.call(request);
+            }
+        };
+        IngestService flaky = new IngestService(jdbc, tx, failing, cache);
+        assertThatThrownBy(() -> flaky.ingestAll(docs, repo)).hasMessageContaining("Ollama");
+        Map<String, Long> after = versions();
+        // hr-discipline은 저장 전에 실패했지만, 이미 저장된 dev-oncall의 범위(DEV)는 무효화돼야 함
+        assertThat(after.get("DEV")).as("이미 DB에 들어간 문서의 범위").isGreaterThan(before.get("DEV"));
+        assertThat(after.get("HR")).as("저장 안 된 문서의 범위는 그대로").isEqualTo(before.get("HR"));
+        ingest.ingestAll(REPO.resolve("data/docs"), REPO);  // 원래대로
+    }
+
     /** [1] 자료의 첫 숫자를 그대로 인용하는 가짜 LLM (출처 검사를 통과하는 답) */
     static class CitingChatModel implements ChatModel {
         int calls;
