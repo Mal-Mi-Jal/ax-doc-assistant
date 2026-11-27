@@ -326,4 +326,70 @@ describe('MockApiClient (응답 분기 및 부서 권한 격리)', () => {
       code: 'INVALID_TOKEN',
     })
   })
+
+  it('api.md v1.6: 같은 아이디 로그인 5회 실패 후 6회차는 올바른 비밀번호여도 429 RATE_LIMITED와 retryAfterSeconds를 반환한다', async () => {
+    // 10초 시점의 고정 시계 (현재 1분 창 남은 시간 = 50초)
+    let fakeNowMs = 1_700_000_050_000 // epochSec = 1700000050 -> % 60 = 10 -> secondsLeft = 50
+    const mockApi = new MockApiClient({ disableDelay: true, now: () => fakeNowMs })
+
+    // 72바이트 초과 비밀번호로 5회 실패 (실제 존재하는 demo 사번 dev01)
+    const tooLongPw = 'a'.repeat(73)
+    for (let i = 0; i < 5; i++) {
+      await expect(mockApi.login({ employeeId: 'dev01', password: tooLongPw })).rejects.toMatchObject({
+        status: 401,
+        code: 'INVALID_CREDENTIALS',
+      })
+    }
+
+    // 6회차: 올바른 비밀번호를 넣어도 429 RATE_LIMITED (retryAfterSeconds 포함)
+    await expect(mockApi.login({ employeeId: 'dev01', password: 'valid-pw' })).rejects.toMatchObject({
+      status: 429,
+      code: 'RATE_LIMITED',
+      retryAfterSeconds: 50,
+    })
+
+    // 존재하지 않는 아이디도 5회 실패 후 동일하게 429 (아이디 존재 여부를 흘리지 않음)
+    for (let i = 0; i < 5; i++) {
+      await expect(mockApi.login({ employeeId: 'nobody', password: 'pw' })).rejects.toMatchObject({
+        status: 401,
+        code: 'INVALID_CREDENTIALS',
+      })
+    }
+    await expect(mockApi.login({ employeeId: 'nobody', password: 'pw' })).rejects.toMatchObject({
+      status: 429,
+      code: 'RATE_LIMITED',
+      retryAfterSeconds: 50,
+    })
+
+    // 다음 1분 창으로 넘어가면 dev01 로그인 재허용
+    fakeNowMs += 55_000
+    const ok = await mockApi.login({ employeeId: 'dev01', password: 'valid-pw' })
+    expect(ok.user.employeeId).toBe('dev01')
+  })
+
+  it('api.md v1.6: 이미 사용한 refresh 토큰을 재전송하면 토큰 가족 전체가 폐기되어 최신 토큰도 401 INVALID_TOKEN으로 실패한다', async () => {
+    const mockApi = new MockApiClient({ disableDelay: true })
+    const login1 = await mockApi.login({ employeeId: 'dev01', password: 'pw' })
+    const otherSession = await mockApi.login({ employeeId: 'dev01', password: 'pw' })
+
+    // R1 -> R2 회전
+    const rotated = await mockApi.refresh({ refreshToken: login1.refreshToken })
+    expect(rotated.refreshToken).not.toBe(login1.refreshToken)
+
+    // 이미 쓴 R1을 다시 보냄 -> 재사용 감지, 가족 전체 폐기
+    await expect(mockApi.refresh({ refreshToken: login1.refreshToken })).rejects.toMatchObject({
+      status: 401,
+      code: 'INVALID_TOKEN',
+    })
+
+    // 같은 가족의 최신 토큰 R2도 함께 폐기되어 실패해야 함
+    await expect(mockApi.refresh({ refreshToken: rotated.refreshToken })).rejects.toMatchObject({
+      status: 401,
+      code: 'INVALID_TOKEN',
+    })
+
+    // 별도 로그인 세션(다른 가족)은 영향받지 않음
+    const otherRotated = await mockApi.refresh({ refreshToken: otherSession.refreshToken })
+    expect(otherRotated.accessToken).toBeTruthy()
+  })
 })

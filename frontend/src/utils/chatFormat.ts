@@ -96,6 +96,10 @@ export function formatRateLimitMessage(seconds: number): string {
   return `잠시 후 다시 시도해 주세요 (${Math.max(0, Math.ceil(seconds))}초)`
 }
 
+export function formatLoginRateLimitMessage(seconds: number): string {
+  return `로그인 시도가 너무 많아요. ${Math.max(0, Math.ceil(seconds))}초 후 다시 시도해 주세요.`
+}
+
 export interface ExampleQuestion {
   tag: string
   text: string
