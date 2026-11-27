@@ -67,16 +67,19 @@ class AssistantController {
     @GetMapping("/docs/{docId}")
     DocumentView document(@AuthenticationPrincipal Jwt jwt, @PathVariable String docId) {
         AccessScope scope = currentUsers.scopeOf(jwt);
-        List<Map<String, Object>> doc = jdbc.queryForList(
-                "SELECT d.id, d.title, d.updated_on::text AS updated, d.status FROM documents d WHERE d.id = ? AND "
-                        + AccessScope.SQL_PREDICATE, docId, scope.dept());
-        if (doc.isEmpty()) {
+        // 권한 확인과 조각 읽기를 쿼리 하나로 (두 번 나눠 읽으면 그 사이 권한이 바뀌었을 때 어긋날 수 있음 — Gemini 검토)
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT d.id, d.title, d.updated_on::text AS updated, d.status, c.section, c.content
+                FROM documents d JOIN chunks c ON c.document_id = d.id
+                WHERE d.id = ? AND %s
+                ORDER BY c.chunk_index
+                """.formatted(AccessScope.SQL_PREDICATE), docId, scope.dept());
+        if (rows.isEmpty()) {
             throw ApiException.notFound();
         }
         List<Section> sections = new ArrayList<>();
-        jdbc.query("SELECT section, content FROM chunks WHERE document_id = ? ORDER BY chunk_index",
-                rs -> { sections.add(new Section(rs.getString(1), rs.getString(2))); }, docId);
-        Map<String, Object> d = doc.get(0);
+        rows.forEach(r -> sections.add(new Section((String) r.get("section"), (String) r.get("content"))));
+        Map<String, Object> d = rows.get(0);
         return new DocumentView((String) d.get("id"), (String) d.get("title"), (String) d.get("updated"),
                 (String) d.get("status"), sections);
     }

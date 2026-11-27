@@ -15,14 +15,19 @@ import com.moa.assistant.ops.RateLimiter;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /** docs/api.md 1·2·2-1장. 이 경로는 인증 없이 들어오고, Authorization 헤더도 읽지 않는다 (SecurityConfig). */
 @RestController
 @RequestMapping("/api/auth")
 class AuthController {
 
-    record LoginRequest(@NotBlank String employeeId, @NotBlank String password) {
+    /** 아이디는 users.employee_id 길이(32)까지, 비밀번호는 아래에서 바이트로 다시 확인 */
+    record LoginRequest(@NotBlank @Size(max = 32) String employeeId, @NotBlank @Size(max = 200) String password) {
     }
+
+    /** BCrypt는 72바이트까지만 보고, Spring Security 7은 넘으면 예외를 던짐(→ 500). 한글은 1글자 3바이트라 24자면 넘음 */
+    static final int BCRYPT_MAX_BYTES = 72;
 
     record LoginResponse(String accessToken, String refreshToken, String tokenType, long expiresIn, UserAccount.View user) {
     }
@@ -50,7 +55,9 @@ class AuthController {
         String id = req.employeeId().strip();
         rateLimiter.checkLoginAllowed(id);  // 이번 1분 동안 실패가 한도에 닿았으면 비밀번호를 보지도 않고 429 (대입 공격 방지)
         UserAccount user = users.findByEmployeeId(id).orElse(null);
-        boolean ok = encoder.matches(req.password(), user == null ? dummyHash : user.passwordHash());
+        // 72바이트가 넘는 비밀번호는 BCrypt를 부르지 않고 "틀림"으로 (500 대신, 틀린 비밀번호와 같은 응답 — Gemini 검토)
+        boolean tooLong = req.password().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES;
+        boolean ok = !tooLong && encoder.matches(req.password(), user == null ? dummyHash : user.passwordHash());
         if (user == null || !ok) {
             rateLimiter.recordLoginFailure(id);  // 없는 아이디도 똑같이 셈 (있는지 없는지 티 나지 않게)
             throw ApiException.invalidCredentials();  // 아이디가 틀렸는지 비밀번호가 틀렸는지 구별하지 않음

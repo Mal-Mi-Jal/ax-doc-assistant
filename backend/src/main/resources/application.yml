@@ -47,7 +47,9 @@ management:
         include: health
   endpoint:
     health:
-      show-details: always     # 로컬 확인용: db·redis 상태가 보임. 6일차 인증을 붙일 때 다시 정함
+      # 로그인 안 한 사람에게는 {"status":"UP"}만 (DB·Redis 버전·디스크 정보 노출 금지 — Gemini 보안 검토 HIGH, 2026-11-27)
+      # 2일차에 "6일차에 다시 정함"이라고 적어 두고 놓쳤던 것. 상세는 로그로 보거나 잠깐 always로 바꿔서 확인
+      show-details: never
 
 app:
   cors:

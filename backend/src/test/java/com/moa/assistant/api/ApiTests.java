@@ -139,9 +139,9 @@ class ApiTests {
         // 이미 쓴 refresh 토큰을 다시 → 거절 (탈취 의심)
         ResponseEntity<Map> reuse = post("/api/auth/refresh", null, Map.of("refreshToken", first.get("refreshToken")));
         assertThat(error(reuse)).containsEntry("code", "INVALID_TOKEN");
-        // 새 refresh 토큰은 동작
-        assertThat(post("/api/auth/refresh", null, Map.of("refreshToken", second.getBody().get("refreshToken")))
-                .getStatusCode().value()).isEqualTo(200);
+        // 재사용이 감지되면 그 가족의 새 토큰도 같이 폐기 (8일차, Gemini 검토: 공격자가 먼저 회전시킨 토큰이 살아남지 않게)
+        assertThat(error(post("/api/auth/refresh", null, Map.of("refreshToken", second.getBody().get("refreshToken")))))
+                .containsEntry("code", "INVALID_TOKEN");
     }
 
     @Test

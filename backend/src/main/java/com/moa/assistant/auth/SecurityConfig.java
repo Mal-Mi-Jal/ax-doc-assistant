@@ -2,6 +2,7 @@ package com.moa.assistant.auth;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -14,15 +15,19 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import jakarta.servlet.http.HttpServletResponse;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 보안 설정. 세션 없이(STATELESS) JWT만 쓴다. 쿠키를 안 쓰므로 CSRF 보호는 끈다 (토큰은 Authorization 헤더로만).
@@ -55,31 +60,41 @@ class SecurityConfig {
      */
     static BearerTokenResolver authPathsIgnoreHeader() {
         DefaultBearerTokenResolver normal = new DefaultBearerTokenResolver();
-        return request -> request.getRequestURI().startsWith("/api/auth/") ? null : normal.resolve(request);
+        // 문자열 startsWith 대신 Spring Security와 같은 경로 매처 (context-path·세미콜론 경로에서도 authorizeHttpRequests와 일치 — Gemini 검토)
+        RequestMatcher authPaths = PathPatternRequestMatcher.withDefaults().matcher("/api/auth/**");
+        return request -> authPaths.matches(request) ? null : normal.resolve(request);
     }
 
-    /** 401을 docs/api.md 0-1장 모양으로: 만료면 TOKEN_EXPIRED(화면이 refresh 시도), 나머지는 INVALID_TOKEN */
+    /** 401을 docs/api.md 0-1장 모양으로: 만료"만"이면 TOKEN_EXPIRED(화면이 refresh 시도), 나머지는 INVALID_TOKEN */
     @Bean
-    AuthenticationEntryPoint jsonEntryPoint() {
-        return (request, response, ex) -> writeError(response, expired(ex) ? "TOKEN_EXPIRED" : "INVALID_TOKEN",
-                expired(ex) ? "로그인이 만료됐어요. 다시 시도해 주세요." : "로그인이 필요해요. 다시 로그인해 주세요.");
+    AuthenticationEntryPoint jsonEntryPoint(JsonMapper json) {
+        return (request, response, ex) -> {
+            boolean expired = onlyExpired(ex);
+            writeError(json, response, expired ? "TOKEN_EXPIRED" : "INVALID_TOKEN",
+                    expired ? "로그인이 만료됐어요. 다시 시도해 주세요." : "로그인이 필요해요. 다시 로그인해 주세요.");
+        };
     }
 
-    /** JwtTimestampValidator의 메시지가 "Jwt expired at ..."이라 원인 사슬에서 찾는다 */
-    static boolean expired(AuthenticationException ex) {
+    /**
+     * 검증 오류가 "만료" 하나뿐일 때만 true. 만료된 refresh 토큰을 access 자리에 넣으면 만료 + type 오류 둘이라 false
+     * → INVALID_TOKEN (예전엔 메시지에 "expired"만 있으면 TOKEN_EXPIRED라 화면이 쓸데없이 refresh를 시도함 — Gemini 검토)
+     */
+    static boolean onlyExpired(AuthenticationException ex) {
         for (Throwable t = ex; t != null; t = t.getCause()) {
-            if (t.getMessage() != null && t.getMessage().contains("expired")) {
-                return true;
+            if (t instanceof JwtValidationException v) {
+                return !v.getErrors().isEmpty() && v.getErrors().stream()
+                        .allMatch(e -> e.getDescription() != null && e.getDescription().startsWith("Jwt expired"));
             }
         }
         return false;
     }
 
-    private static void writeError(HttpServletResponse response, String code, String message) throws IOException {
+    private static void writeError(JsonMapper json, HttpServletResponse response, String code, String message)
+            throws IOException {
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
-        response.getWriter().write("{\"error\":{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}}");
+        response.getWriter().write(json.writeValueAsString(Map.of("error", Map.of("code", code, "message", message))));
     }
 
     @Bean

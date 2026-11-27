@@ -18,7 +18,7 @@
 | 5일차 | ✅ | Claude: 답변 LLM(qwen2.5:7b) + 출처 검사 + 모름 ✅ (정답 78%·사람 확인 82%, 모름 95%, 유출 0) / Gemini: 검색 코드 교차 검토 9건 + 튜닝용 정답 검사 7건 → Claude가 반영 |
 | 6일차 | ✅ | Claude: JWT 로그인 + 실제 API 6개 ✅ (테스트 58개, 실제 서버로 부서별 답 확인) / Gemini: httpClient 테스트 + 실제 서버 모드 안내 + mock을 v1.4에 맞춤 ✅ (화면 테스트 18개) |
 | 7일차 | ✅ (11-26에 당김) | **스트리밍 제외 (사용자 결정)** / Claude: `tools/smoke_api.py` 17/17, **브라우저로 진짜 서버+화면 끝까지 확인** / Gemini: 데모용 화면 다듬기 + 안전한 마크다운 표시 (화면 테스트 31개) |
-| 8일차 | 🔄 진행 중 | Claude: Redis 사용량 제한(Lua) + 권한 범위 캐시 + 질문 로그 ✅ (테스트 68개, 캐시 유출 변이 시험) / Gemini: 6일차 인증 코드 보안 검토 (읽기 전용) |
+| 8일차 | 🔄 진행 중 | Claude: Redis 사용량 제한(Lua) + 권한 범위 캐시 + 질문 로그 ✅ (테스트 68개, 캐시 유출 변이 시험) / Gemini: 6일차 인증 코드 보안 검토 → HIGH 1·MEDIUM 4·LOW 4·테스트 공백 4 모두 반영 (테스트 81개) |
 
 브랜치: Claude = `Mal-Mi-Jal/ax`, Gemini = `Mal-Mi-Jal/gemini-part`. 원격 저장소는 없고, push하지 않음.
 
@@ -235,6 +235,19 @@
 - 후속 (`bf25c75`): 답·원문의 마크다운을 직접 만든 렌더러로 표시 (굵게, 인라인 코드, 목록, 표, 인용구, 코드 블록). 새 의존성 없음, `dangerouslySetInnerHTML`·링크(`href`) 없음 → `javascript:` 링크 구멍도 없음. 테스트: `<script>`·`<img onerror>`가 글자로 이스케이프, 코드 안의 `[1]`·없는 번호는 출처 버튼으로 안 바꿈
 - Claude 확인: `frontend/`만, 비밀번호·스트리밍 코드 없음, **예시 질문 12개가 평가셋·유출 시험 질문과 12자 이상 겹치는 것 0개**, 화면 테스트 25개·빌드·린트 통과, 브라우저로 진짜 서버와 동작 확인
 
+### 8일차 (2026-11-27, 읽기 전용 보안 검토 — 사용자 경유로 받음, 8일차 코드 이전 기준)
+종합: 치명적 인증 우회·SQL 인젝션·권한 유출 없음. 지적 → 전부 반영 (테스트 68 → 81)
+| 등급 | 지적 | 조치 |
+|---|---|---|
+| **HIGH** | `/actuator/health`가 로그인 없이 DB·Redis·디스크 상세 노출 (2일차 "6일차에 다시 정함"을 놓침) | `show-details: never` → `{"status":"UP"}`만. 테스트 |
+| MEDIUM | 로그인 대입 제한 없음 / 비밀번호 길이 상한 없음 | 제한은 8일차에 이미 추가(아이디당 1분 5회). **72바이트 초과 비밀번호는 BCrypt 예외로 500이 나는 실제 버그** → 틀린 비밀번호와 같은 401 |
+| MEDIUM | refresh 재사용 감지 시 공격자가 먼저 회전시킨 토큰이 살아남음 | **토큰 가족(fid)**: 재사용이면 가족의 현재 토큰까지 폐기. 테스트 `reusingAnOldRefreshTokenRevokesTheWholeFamily` |
+| MEDIUM | 만료 판별이 메시지에 "expired"가 있는지로만 → 만료 refresh를 access 자리에 넣으면 TOKEN_EXPIRED | `JwtValidationException` 오류가 **만료 하나뿐**일 때만 TOKEN_EXPIRED |
+| MEDIUM | jti·sub 없는 토큰 미검사 | 필수 클레임 검사 (refresh는 fid도) |
+| LOW | 경로 startsWith 비교 / 문서 조회 쿼리 2번 / 405·415가 500 / JSON 손 조립 | `PathPatternRequestMatcher` / JOIN 한 번 / 405·415 / JsonMapper |
+| 테스트 공백 | alg=none, 다른 iss, type·jti 없음, 짧은 키, 동시 refresh, 비인증 경로, 퇴사자 토큰, 만료 refresh, 남의 폐지 문서·이상한 docId, 만료 헤더로 refresh | `SecurityTests` 13개 (alg=none·위조 클레임은 "다 갖추면 통과" 대조군과 함께) |
+- 확인: 진짜 서버 smoke 17/17, 로그인 없이 health = `{"status":"UP"}` (켜지는 도중엔 OUT_OF_SERVICE — 정상)
+
 ## 4. 결정 기록
 
 | 날짜 | 결정 | 누가 |
@@ -247,6 +260,7 @@
 | 2026-11-24 | `pub-travel` 2박 이상 출장은 "대표 확인" | 사용자 |
 | 2026-11-24 | 평가셋 분리: 유형별 층화, 시드 `20261124`, 70/30 | Claude (orca-run.md 4장) |
 | 2026-11-24 | **Spring Boot 4.1.3 + Spring AI 2.0.1** (둘 다 정식판). Boot 4.2는 Spring AI가 마일스톤(2.1.0-M1)뿐이라 보류. start.spring.io 호환표로 확인 | Claude (plan.md 5장 "버전 호환 먼저 확인") |
+| 2026-11-27 | refresh 재사용 감지 시 토큰 가족 폐기 (정상 사용자도 재로그인) / health 상세는 비공개 | Claude (Gemini 보안 검토) |
 | 2026-11-27 | 캐시 무효화는 키 삭제가 아니라 범위별 버전 올리기 / 사용량 제한은 고정 1분 창 (질문 10, 로그인 실패 5) | Claude |
 | 2026-11-26 | 7일차 스트리밍 제외 (출처 검사와 충돌, 응답 0.7s) | 사용자 |
 | 2026-11-26 | 데모 비밀번호는 `.env`의 DEMO_PASSWORD로 각자 정함 (README에 공개 안 함) | 사용자 |

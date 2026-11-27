@@ -4,6 +4,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import javax.crypto.SecretKey;
@@ -14,6 +16,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -44,6 +47,7 @@ public class JwtService {
 
     private static final Logger log = LoggerFactory.getLogger(JwtService.class);
     static final String REFRESH_KEY = "auth:refresh:";
+    static final String FAMILY_KEY = "auth:family:";
 
     private final JwtEncoder encoder;
     private final JwtDecoder accessDecoder;
@@ -80,34 +84,56 @@ public class JwtService {
         return issue(user, Instant.now());
     }
 
-    /** 시각을 받는 버전 (테스트에서 이미 만료된 토큰을 만들 때) */
+    /** 시각을 받는 버전 (테스트에서 이미 만료된 토큰을 만들 때). 로그인 = 새 토큰 가족 */
     public Tokens issue(UserAccount user, Instant now) {
-        String access = encode(user, "access", UUID.randomUUID().toString(), now, accessTtl);
+        return issue(user, now, UUID.randomUUID().toString());
+    }
+
+    /**
+     * fid = 토큰 가족 id. 로그인 한 번에서 이어지는 refresh 토큰들은 같은 가족.
+     * Redis: auth:refresh:&lt;jti&gt; = 아이디 (허용 목록), auth:family:&lt;fid&gt; = 그 가족의 지금 유효한 jti
+     */
+    private Tokens issue(UserAccount user, Instant now, String fid) {
+        String access = encode(user, "access", UUID.randomUUID().toString(), null, now, accessTtl);
         String jti = UUID.randomUUID().toString();
-        String refresh = encode(user, "refresh", jti, now, refreshTtl);
+        String refresh = encode(user, "refresh", jti, fid, now, refreshTtl);
         Duration left = Duration.between(Instant.now(), now.plus(refreshTtl));
         if (!left.isNegative() && !left.isZero()) {
             redis.opsForValue().set(REFRESH_KEY + jti, user.employeeId(), left);  // 만료 시간을 꼭 붙임 (안 붙이면 계속 쌓임)
+            redis.opsForValue().set(FAMILY_KEY + fid, jti, left);
         }
         return new Tokens(access, refresh, "Bearer", accessTtl.toSeconds());
     }
 
-    /** refresh 토큰으로 새 토큰 한 쌍. 쓴 refresh는 바로 지움(회전) */
+    /** refresh 토큰으로 새 토큰 한 쌍 (같은 가족). 쓴 refresh는 바로 지움(회전) */
     public Tokens refresh(String refreshToken) {
         Jwt jwt = decodeRefresh(refreshToken);
+        String fid = jwt.getClaimAsString("fid");
         // getAndDelete: "있는지 보고 지우기"를 한 번에 → 같은 토큰 두 요청이 동시에 와도 하나만 통과
         String owner = redis.opsForValue().getAndDelete(REFRESH_KEY + jwt.getId());
         if (owner == null || !owner.equals(jwt.getSubject())) {
-            throw ApiException.invalidToken();  // 이미 썼거나 로그아웃한 토큰
+            // 서명이 맞는데 목록에 없음 = 이미 쓴 토큰을 다시 냄 → 탈취 의심. 그 가족의 지금 토큰까지 폐기
+            // (공격자가 먼저 회전시켜 받은 토큰도 같이 죽음 — Gemini 검토 2026-11-27)
+            String current = redis.opsForValue().getAndDelete(FAMILY_KEY + fid);
+            if (current != null) {
+                redis.delete(REFRESH_KEY + current);
+                log.warn("refresh 토큰 재사용 감지 → 토큰 가족 폐기 (사용자 {})", jwt.getSubject());
+            }
+            throw ApiException.invalidToken();
         }
         UserAccount user = users.findByEmployeeId(jwt.getSubject()).orElseThrow(ApiException::invalidToken);
-        return issue(user);
+        return issue(user, Instant.now(), fid);
     }
 
-    /** 로그아웃: 허용 목록에서 지우기. 이미 만료·위조된 토큰이어도 조용히 끝 (몇 번을 불러도 같은 결과) */
+    /** 로그아웃: 그 토큰과 가족을 지움. 이미 만료·위조된 토큰이어도 조용히 끝 (몇 번을 불러도 같은 결과) */
     public void logout(String refreshToken) {
         try {
-            redis.delete(REFRESH_KEY + decodeRefresh(refreshToken).getId());
+            Jwt jwt = decodeRefresh(refreshToken);
+            redis.delete(REFRESH_KEY + jwt.getId());
+            String current = redis.opsForValue().getAndDelete(FAMILY_KEY + jwt.getClaimAsString("fid"));
+            if (current != null) {
+                redis.delete(REFRESH_KEY + current);
+            }
         } catch (ApiException e) {
             // 모르는 토큰이면 지울 것도 없음 → 204
         }
@@ -121,21 +147,34 @@ public class JwtService {
         }
     }
 
-    private String encode(UserAccount user, String type, String jti, Instant now, Duration ttl) {
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+    private String encode(UserAccount user, String type, String jti, String fid, Instant now, Duration ttl) {
+        JwtClaimsSet.Builder b = JwtClaimsSet.builder()
                 .issuer(issuer).subject(user.employeeId()).id(jti)
                 .issuedAt(now).expiresAt(now.plus(ttl))
-                .claim("type", type)
-                .build();  // 부서는 넣지 않음: 권한은 요청마다 DB에서 읽는다 (CLAUDE.md 원칙 1)
-        return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
+                .claim("type", type);  // 부서는 넣지 않음: 권한은 요청마다 DB에서 읽는다 (CLAUDE.md 원칙 1)
+        if (fid != null) {
+            b.claim("fid", fid);
+        }
+        return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), b.build())).getTokenValue();
     }
 
     private static JwtDecoder decoder(SecretKey key, String issuer, String type) {
+        // HS256 고정: alg=none이나 다른 알고리즘으로 서명한 토큰은 받지 않음
         NimbusJwtDecoder d = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
-        d.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+        List<OAuth2TokenValidator<Jwt>> validators = new ArrayList<>(List.of(
                 JwtValidators.createDefaultWithIssuer(issuer),           // 서명 외에 만료·발급자
-                new JwtClaimValidator<String>("type", type::equals)));   // access 자리에 refresh를 내면 거절
+                new JwtClaimValidator<String>("type", type::equals),     // access 자리에 refresh를 내면 거절
+                new JwtClaimValidator<String>("sub", JwtService::notBlank),  // jti·sub 없는 토큰이 "auth:refresh:null" 키를
+                new JwtClaimValidator<String>("jti", JwtService::notBlank))); // 건드리지 않게 (Gemini 검토)
+        if (type.equals("refresh")) {
+            validators.add(new JwtClaimValidator<String>("fid", JwtService::notBlank));
+        }
+        d.setJwtValidator(new DelegatingOAuth2TokenValidator<>(validators));
         return d;
+    }
+
+    private static boolean notBlank(String s) {
+        return s != null && !s.isBlank();
     }
 
     private static byte[] keyBytes(String secret) {
