@@ -14,8 +14,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.moa.assistant.answer.AnswerService;
 import com.moa.assistant.answer.AskResult;
+import com.moa.assistant.ops.AskService;
 import com.moa.assistant.auth.CurrentUsers;
 import com.moa.assistant.auth.UserAccount;
 import com.moa.assistant.search.AccessScope;
@@ -37,12 +37,12 @@ class AssistantController {
     }
 
     private final CurrentUsers currentUsers;
-    private final AnswerService answers;
+    private final AskService askService;
     private final JdbcTemplate jdbc;
 
-    AssistantController(CurrentUsers currentUsers, AnswerService answers, JdbcTemplate jdbc) {
+    AssistantController(CurrentUsers currentUsers, AskService askService, JdbcTemplate jdbc) {
         this.currentUsers = currentUsers;
-        this.answers = answers;
+        this.askService = askService;
         this.jdbc = jdbc;
     }
 
@@ -57,7 +57,7 @@ class AssistantController {
         if (q.isEmpty() || q.length() > MAX_QUESTION) {
             throw ApiException.badRequest("질문은 1~" + MAX_QUESTION + "자로 입력해 주세요.");
         }
-        return answers.ask(q, currentUsers.scopeOf(jwt));
+        return askService.ask(currentUsers.of(jwt), q);  // 사용량 제한 → 캐시 → 답변 → 로그 (ops/AskService)
     }
 
     /**

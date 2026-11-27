@@ -133,6 +133,21 @@
 - **흔한 실수 (Gemini가 미리 짚음)**: `permitAll` 경로에서도 리소스 서버가 Authorization 헤더를 검사함 → 만료된 access 헤더가 붙은 로그아웃이 401로 막힘. `BearerTokenResolver`가 `/api/auth/**`에서 헤더를 읽지 않게 함 (테스트 `logoutWorksEvenWithExpiredAccessHeaderAndRevokesRefresh`)
 - **또 하나**: Security를 넣으면 Security 필터가 MVC보다 먼저 요청을 받으므로 CORS 설정도 `CorsConfigurationSource` 빈 한 곳으로 옮김 (예전 `WebConfig` 삭제)
 
+## Redis 실전: 권한 범위 캐시 · Lua 사용량 제한 (8일차, 2026-11-27, Claude)
+
+- **캐시 키 설계 (원칙 2, 면접 질문거리)**: `ask:cache:<부서>:p<전사 버전>:d<부서 버전>:<질문 SHA-256>`
+  - 부서가 키에 있어서 영업팀 답이 개발팀에게 갈 수 없음. **테스트로 증명**: 키에서 부서를 빼면 `OpsTests.cachedAnswerOfOneDepartmentIsNeverServedToAnother`가 실패 (변이 시험)
+  - 무효화는 "지우기"가 아니라 **버전 올리기**: 문서가 바뀌면 ingest가 `INCR ask:version:<범위>` → 옛 키는 아무도 안 찾고 TTL(24h)로 사라짐. 어떤 키를 지울지 찾을 필요가 없고, 새 문서가 추가돼 검색 순위가 바뀌는 경우도 덮음. 옮긴 문서는 옛 범위·새 범위 둘 다 올림
+  - 정확히 같은 질문만 (공백·NFC만 맞춤). 비슷한 질문까지 묶으면 Agent 프로젝트의 캐시 오탐
+  - BLOCKED는 저장 안 함 (일시적인 모델 실수를 하루 동안 굳히지 않게)
+- **Lua 스크립트 (새로 씀)**: Redis 안에서 명령 여러 개를 한 덩어리로 실행. DB 트랜잭션처럼 중간에 끼어들 수 없음
+  - `local n = redis.call('INCR', KEYS[1]) if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end return n`
+  - Java: `redis.execute(new DefaultRedisScript<>(lua, Long.class), List.of(key), ttl)` — `backend/.../ops/RateLimiter.java`
+  - **흔한 실수**: INCR과 EXPIRE를 따로 보내다 그 사이 서버가 죽으면 만료 없는 키가 남아 그 사람은 영원히 429
+- **고정 창(fixed window) 사용량 제한**: 키 `rate:ask:<아이디>:<분 번호>`. 단순하지만 창 경계에서 최대 2배까지 몰릴 수 있음 (59초에 10번 + 61초에 10번). 더 정확히 하려면 sliding window — 지금 규모에선 과함
+- **로그인 실패 제한**: 같은 아이디 1분 5회 실패면 맞는 비밀번호도 429. 없는 아이디도 똑같이 셈 (있는지 없는지 티 안 나게)
+- **실측 (진짜 qwen2.5)**: 같은 질문 488ms → 캐시 5ms. 같은 질문을 영업팀이 하면 새로 계산 (`cached=false`)
+
 ## React (2026-11-24)
 
 - **한 줄**: 화면을 작은 조각(컴포넌트)으로 나누고, 상태(`state`)가 바뀌면 화면을 알아서 다시 그려 주는 UI 라이브러리.

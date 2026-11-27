@@ -58,9 +58,18 @@ class ApiTests {
 
     RestClient http;
 
+    @Autowired
+    org.springframework.data.redis.core.StringRedisTemplate redis;
+
     @BeforeEach
     void setUp() {
         ingest.ingestAll(REPO.resolve("data/docs"), REPO);
+        for (String pattern : List.of("ask:*", "rate:*")) {  // 캐시·사용량 카운트가 테스트끼리 섞이지 않게
+            var keys = redis.keys(pattern);
+            if (keys != null && !keys.isEmpty()) {
+                redis.delete(keys);
+            }
+        }
         // 4xx·5xx에도 예외를 던지지 않고 응답을 그대로 받음 (오류 모양을 검사하려고)
         http = RestClient.builder().baseUrl("http://localhost:" + port)
                 .defaultStatusHandler(HttpStatusCode::isError, (req, res) -> { })
@@ -192,6 +201,44 @@ class ApiTests {
         } finally {
             jdbc.update("UPDATE users SET dept = 'DEV' WHERE employee_id = 'dev01'");
         }
+    }
+
+    @Test
+    void eleventhQuestionInAMinuteGets429WithRetryAfter() {
+        String access = (String) login("fin01", "test-demo-password").getBody().get("accessToken");
+        for (int i = 0; i < 10; i++) {
+            assertThat(post("/api/ask", access, Map.of("question", "질문 " + i)).getStatusCode().value()).isEqualTo(200);
+        }
+        ResponseEntity<Map> limited = post("/api/ask", access, Map.of("question", "질문 11"));
+        assertThat(limited.getStatusCode().value()).isEqualTo(429);
+        assertThat(error(limited)).containsEntry("code", "RATE_LIMITED").containsKey("retryAfterSeconds");
+        assertThat((Integer) error(limited).get("retryAfterSeconds")).isBetween(1, 60);
+        assertThat(limited.getHeaders().getFirst("Retry-After")).isEqualTo(String.valueOf(error(limited).get("retryAfterSeconds")));
+    }
+
+    @Test
+    void sameQuestionTwiceIsServedFromCache() {
+        String access = (String) login("dev01", "test-demo-password").getBody().get("accessToken");
+        ResponseEntity<Map> first = post("/api/ask", access, Map.of("question", "출장 숙박비 한도"));
+        ResponseEntity<Map> second = post("/api/ask", access, Map.of("question", "출장 숙박비 한도"));
+        assertThat(map(first.getBody().get("meta"))).containsEntry("cached", false);
+        assertThat(map(second.getBody().get("meta"))).containsEntry("cached", true);
+        assertThat(second.getBody().get("answer")).isEqualTo(first.getBody().get("answer"));
+        Integer logged = jdbc.queryForObject(
+                "SELECT count(*) FROM question_logs WHERE employee_id = 'dev01' AND question = '출장 숙박비 한도'", Integer.class);
+        assertThat(logged).isGreaterThanOrEqualTo(2);  // 캐시 적중도 로그에 남음 (적중률 계산용)
+    }
+
+    @Test
+    void fiveFailedLoginsLockTheIdForTheRestOfTheMinuteEvenWithTheRightPassword() {
+        for (int i = 0; i < 5; i++) {
+            assertThat(error(login("hr01", "wrong-" + i))).containsEntry("code", "INVALID_CREDENTIALS");
+        }
+        ResponseEntity<Map> locked = login("hr01", "test-demo-password");  // 맞는 비밀번호여도
+        assertThat(locked.getStatusCode().value()).isEqualTo(429);
+        assertThat(error(locked)).containsEntry("code", "RATE_LIMITED");
+        // 다른 아이디는 영향 없음
+        assertThat(login("sales01", "test-demo-password").getStatusCode().value()).isEqualTo(200);
     }
 
     @Test

@@ -1,4 +1,4 @@
-# API 약속 (화면 ↔ 서버) — v1.4
+# API 약속 (화면 ↔ 서버) — v1.5
 
 > 2026-11-24, Claude 작성. 화면(`frontend/`, Gemini)과 서버(`backend/`, Claude)가 이 문서 하나만 보고 따로 만든 뒤 붙입니다.
 > **바꿀 때:** Claude가 이 파일을 고치고 버전을 올린 뒤 Gemini에게 알립니다. Gemini는 읽기만 합니다 (orca-run.md 2장).
@@ -28,7 +28,7 @@
 | 401 | `TOKEN_EXPIRED` | access 토큰 만료 | `/api/auth/refresh`를 한 번 부르고 원래 요청을 다시 보냄 |
 | 401 | `INVALID_TOKEN` | 토큰이 없거나 위조, refresh 실패 | 토큰을 지우고 로그인 화면으로 |
 | 404 | `NOT_FOUND` | 없는 문서, **또는 볼 권한이 없는 문서** (둘을 구별하지 않음) | "문서를 찾을 수 없어요" |
-| 429 | `RATE_LIMITED` | 사용량 제한 초과 (8일차부터) | `retryAfterSeconds`초 뒤에 다시 하라고 표시 |
+| 429 | `RATE_LIMITED` | 사용량 제한 초과: 질문 1분 10회 / 같은 아이디 로그인 실패 1분 5회 (8일차 ✅) | `retryAfterSeconds`초 뒤에 다시 하라고 표시 (응답 헤더 `Retry-After`에도 같은 값) |
 | 500 | `INTERNAL` | 서버 오류 | "잠시 후 다시 시도해 주세요" |
 
 429일 때만 `error` 안에 `"retryAfterSeconds": 30`이 더 들어갑니다.
@@ -161,7 +161,7 @@ access 토큰은 메모리에만 있으므로 새로고침하면 사라지고, s
 | `citations[].title` | string | 문서 제목 |
 | `citations[].section` | string | 절 제목 (`제3조 (신청 시기)`, `2. 전형 순서`) |
 | `meta.latencyMs` | number | 서버가 받은 때부터 응답까지 |
-| `meta.cached` | boolean | Redis 캐시에서 나온 답인지 (8일차부터 true가 나옴) |
+| `meta.cached` | boolean | Redis 캐시에서 나온 답인지 (8일차 ✅). 캐시는 **같은 부서·글자까지 같은 질문**만 (공백 정리만 함). 문서가 바뀌면 그 범위 캐시는 바로 무효. BLOCKED는 저장 안 함 |
 | `meta.model` | `"local" \| "haiku" \| null` | 답을 만든 모델. LLM을 안 불렀으면 null |
 
 - 스트리밍(글자가 나오는 대로 보여 주기)은 v1에 없음. 7일차에 넣으면 이 문서를 v2로 올림
@@ -218,3 +218,4 @@ access 토큰은 메모리에만 있으므로 새로고침하면 사라지고, s
 | v1.2 | 2026-11-24 | Gemini 질문 반영: 로그아웃은 access 토큰 없이 refresh 토큰만으로 처리, `/api/auth/**`는 JWT 필터가 헤더 검사를 건너뜀 (2-1) |
 | v1.3 | 2026-11-24 | Gemini 질문 반영: 원문 보기 `sections[].content`는 마크다운 원문 그대로(= 조각 글과 같음), HTML 변환·삽입 금지 (4-5) |
 | v1.4 | 2026-11-26 | 서버 구현에 맞춤: refresh는 Redis 허용 목록(2-1), NOT_FOUND 문구 "담당 부서에 문의", 원문 보기 6일차에 구현(4-5), 데모 비밀번호는 `.env`의 `DEMO_PASSWORD`(5). 응답 모양은 바뀌지 않음 |
+| v1.5 | 2026-11-27 | 8일차 구현 반영: 429 한도(질문 1분 10회, 로그인 실패 1분 5회)·`Retry-After` 헤더, `meta.cached` 동작 설명. 응답 모양은 그대로 |

@@ -20,6 +20,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.moa.assistant.ops.AnswerCache;
 import com.moa.assistant.search.KeywordTokenizer;
 
 /**
@@ -42,11 +43,13 @@ public class IngestService {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
     private final EmbeddingModel embeddingModel;
+    private final AnswerCache cache;
 
-    public IngestService(JdbcTemplate jdbc, TransactionTemplate tx, EmbeddingModel embeddingModel) {
+    public IngestService(JdbcTemplate jdbc, TransactionTemplate tx, EmbeddingModel embeddingModel, AnswerCache cache) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.embeddingModel = embeddingModel;
+        this.cache = cache;
     }
 
     /**
@@ -84,12 +87,13 @@ public class IngestService {
         }
 
         // 2단계: 바뀐 것만 임베딩·저장
-        Map<String, String[]> existing = new HashMap<>();  // id -> {content_hash, source_path}
-        jdbc.query("SELECT id, content_hash, source_path FROM documents",
-                rs -> { existing.put(rs.getString(1), new String[] {rs.getString(2), rs.getString(3)}); });
+        Map<String, String[]> existing = new HashMap<>();  // id -> {content_hash, source_path, 범위(PUBLIC/부서)}
+        jdbc.query("SELECT id, content_hash, source_path, COALESCE(dept, 'PUBLIC') FROM documents",
+                rs -> { existing.put(rs.getString(1), new String[] {rs.getString(2), rs.getString(3), rs.getString(4)}); });
 
         int added = 0, updated = 0, unchanged = 0, moved = 0, chunkCount = 0;
         List<String> changed = new ArrayList<>();
+        Set<String> changedScopes = new java.util.TreeSet<>();  // 답변 캐시를 무효로 할 권한 범위
 
         for (MarkdownDocument doc : docs) {
             String[] old = existing.get(doc.id());
@@ -110,6 +114,10 @@ public class IngestService {
             tx.executeWithoutResult(status -> save(doc, chunks, vectors));
             chunkCount += chunks.size();
             changed.add(doc.id());
+            changedScopes.add(doc.dept() == null ? "PUBLIC" : doc.dept());  // 새 범위
+            if (old != null) {
+                changedScopes.add(old[2]);  // 옛 범위도 (전사 → 인사 전용으로 옮긴 문서면 전사 캐시도 무효)
+            }
             if (oldHash == null) {
                 added++;
             } else {
@@ -123,10 +131,12 @@ public class IngestService {
         List<String> removed = existing.keySet().stream().filter(id -> !seen.contains(id)).sorted().toList();
         for (String id : removed) {
             jdbc.update("DELETE FROM documents WHERE id = ?", id);
+            changedScopes.add(existing.get(id)[2]);
             log.info("ingest 삭제 {}", id);
         }
         changed.addAll(removed);
-        // 8일차: 여기서 changed 문서가 들어간 답변 캐시를 지운다 (plan.md 6장 ②)
+        // 답변 캐시 무효화 (원칙 2): 바뀐 범위의 버전을 올림 → 그 범위가 들어간 캐시 키는 다시 쓰이지 않음 (8일차)
+        cache.bumpVersions(changedScopes);
         return new IngestReport(added, updated, unchanged, moved, removed.size(), chunkCount, List.copyOf(changed));
     }
 

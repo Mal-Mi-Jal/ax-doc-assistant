@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import com.moa.assistant.ops.RateLimiter;
+
 /** 컨트롤러에서 난 오류를 docs/api.md 0-1장 모양으로. (인증 오류 401은 SecurityConfig의 entry point가 같은 모양으로 씀) */
 @RestControllerAdvice
 class ApiExceptionHandler {
@@ -24,6 +26,12 @@ class ApiExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     ResponseEntity<Map<String, Object>> api(ApiException e) {
+        if (e instanceof RateLimiter.RateLimitedException r) {
+            // docs/api.md 0-1장: 429일 때만 retryAfterSeconds. 표준 Retry-After 헤더도 같이
+            return ResponseEntity.status(e.status()).header("Retry-After", String.valueOf(r.retryAfterSeconds()))
+                    .body(Map.of("error", Map.of("code", e.code(), "message", e.getMessage(),
+                            "retryAfterSeconds", r.retryAfterSeconds())));
+        }
         return ResponseEntity.status(e.status()).body(body(e.code(), e.getMessage()));
     }
 
