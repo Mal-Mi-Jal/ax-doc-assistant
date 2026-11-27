@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   formatAnswerMeta,
   formatLatencySeconds,
+  formatLoginRateLimitMessage,
   formatRateLimitMessage,
   getExampleQuestions,
   getQuestionInputState,
@@ -99,6 +100,9 @@ describe('chatFormat — 429 카운트다운 및 부서별 예시 질문', () =>
     expect(normalizeRetryAfterSeconds(0)).toBe(30)
 
     expect(formatRateLimitMessage(15)).toBe('잠시 후 다시 시도해 주세요 (15초)')
+    expect(formatLoginRateLimitMessage(42)).toBe(
+      '로그인 시도가 너무 많아요. 42초 후 다시 시도해 주세요.',
+    )
     expect(tickCountdown(3)).toBe(2)
     expect(tickCountdown(1)).toBe(0)
     expect(tickCountdown(0)).toBe(0)

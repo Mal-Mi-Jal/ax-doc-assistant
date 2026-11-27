@@ -1,7 +1,12 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { IS_MOCK_MODE, login } from '../api/client'
 import { DEMO_USERS } from '../api/mockClient'
 import { ApiError, NetworkError, type User } from '../api/types'
+import {
+  formatLoginRateLimitMessage,
+  normalizeRetryAfterSeconds,
+  tickCountdown,
+} from '../utils/chatFormat'
 
 interface LoginPageProps {
   onLoginSuccess: (user: User) => void
@@ -14,11 +19,22 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
   const [employeeId, setEmployeeId] = useState('')
   const [password, setPassword] = useState('')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [rateLimitSeconds, setRateLimitSeconds] = useState(0)
   const [submitting, setSubmitting] = useState(false)
   const passwordInputRef = useRef<HTMLInputElement | null>(null)
 
+  useEffect(() => {
+    if (rateLimitSeconds <= 0) return
+    const timer = window.setInterval(() => {
+      setRateLimitSeconds((prev) => tickCountdown(prev))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [rateLimitSeconds])
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (submitting || rateLimitSeconds > 0) return
+
     setErrorMessage(null)
     setSubmitting(true)
 
@@ -29,7 +45,10 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
       if (error instanceof NetworkError) {
         setErrorMessage(error.message)
       } else if (error instanceof ApiError) {
-        if (error.code === 'INTERNAL') {
+        if (error.code === 'RATE_LIMITED' || error.status === 429) {
+          setRateLimitSeconds(normalizeRetryAfterSeconds(error.retryAfterSeconds))
+          setErrorMessage(null)
+        } else if (error.code === 'INTERNAL') {
           setErrorMessage('잠시 후 다시 시도해 주세요.')
         } else {
           setErrorMessage(error.message)
@@ -47,6 +66,8 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
     setErrorMessage(null)
     passwordInputRef.current?.focus()
   }
+
+  const loginDisabled = submitting || rateLimitSeconds > 0
 
   return (
     <div className="login-shell">
@@ -109,7 +130,13 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
             />
           </div>
 
-          {errorMessage && (
+          {rateLimitSeconds > 0 && (
+            <p className="field-error" role="alert" aria-live="polite">
+              {formatLoginRateLimitMessage(rateLimitSeconds)}
+            </p>
+          )}
+
+          {rateLimitSeconds === 0 && errorMessage && (
             <p className="field-error" role="alert">
               {errorMessage}
             </p>
@@ -119,7 +146,7 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
             type="submit"
             className="primary-button"
             aria-label="로그인"
-            disabled={submitting}
+            disabled={loginDisabled}
           >
             {submitting ? '로그인 확인 중…' : '로그인'}
           </button>

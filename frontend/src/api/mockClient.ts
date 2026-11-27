@@ -20,9 +20,12 @@ export const DEMO_USERS: Record<string, User> = {
 }
 
 const ACCESS_EXPIRES_IN = 900
+const LOGIN_FAILURES_PER_MINUTE = 5
+const BCRYPT_MAX_BYTES = 72
 
 export interface MockApiClientOptions {
   disableDelay?: boolean
+  now?: () => number
 }
 
 function randomDelayMs(): number {
@@ -36,9 +39,14 @@ function sleep(ms: number): Promise<void> {
   })
 }
 
+function utf8ByteLength(text: string): number {
+  return new TextEncoder().encode(text).length
+}
+
 interface ParsedMockToken {
   type: 'access' | 'refresh'
   employeeId: string
+  familyId: string
   generation: number
   state: 'expiring' | 'valid'
 }
@@ -46,22 +54,24 @@ interface ParsedMockToken {
 function buildMockToken(
   type: 'access' | 'refresh',
   employeeId: string,
+  familyId: string,
   generation: number,
   state: 'expiring' | 'valid' = 'valid',
 ): string {
-  return `mock.${type}.${employeeId}.${generation}.${state}`
+  return `mock.${type}.${employeeId}.${familyId}.${generation}.${state}`
 }
 
 function parseMockToken(token: string): ParsedMockToken | null {
   const parts = token.split('.')
-  if (parts.length !== 5 || parts[0] !== 'mock') return null
-  const [, type, employeeId, genStr, state] = parts
+  if (parts.length !== 6 || parts[0] !== 'mock') return null
+  const [, type, employeeId, familyId, genStr, state] = parts
   if (type !== 'access' && type !== 'refresh') return null
+  if (!familyId) return null
   if (state !== 'expiring' && state !== 'valid') return null
   const generation = Number(genStr)
   if (!Number.isInteger(generation) || generation < 1) return null
   if (!DEMO_USERS[employeeId]) return null
-  return { type, employeeId, generation, state }
+  return { type, employeeId, familyId, generation, state }
 }
 
 function assertAccessToken(token: string, triggerExpireCheck: boolean): User {
@@ -165,10 +175,48 @@ function buildMockAskResponse(question: string, user: User, latencyMs: number): 
 
 export class MockApiClient implements ApiClient {
   private readonly disableDelay: boolean
-  private readonly revokedRefreshTokens = new Set<string>()
+  private readonly now: () => number
+  private familySeq = 0
+  // api.md 2장 (v1.6): familyId별 최신 generation 추적, 재사용 감지 시 가족 전체 폐기
+  private readonly activeFamilyGen = new Map<string, number>()
+  private readonly revokedFamilies = new Set<string>()
+  // api.md 0-1 (v1.5): 같은 아이디 로그인 실패 1분 5회 제한
+  private readonly loginFailures = new Map<string, { minute: number; count: number }>()
 
   constructor(options: MockApiClientOptions = {}) {
     this.disableDelay = options.disableDelay ?? false
+    this.now = options.now ?? (() => Date.now())
+  }
+
+  private currentWindow(): { minute: number; secondsLeft: number } {
+    const epochSec = Math.floor(this.now() / 1000)
+    return {
+      minute: Math.floor(epochSec / 60),
+      secondsLeft: 60 - (epochSec % 60),
+    }
+  }
+
+  private checkLoginAllowed(employeeId: string): void {
+    const win = this.currentWindow()
+    const record = this.loginFailures.get(employeeId)
+    if (record && record.minute === win.minute && record.count >= LOGIN_FAILURES_PER_MINUTE) {
+      throw new ApiError(
+        429,
+        'RATE_LIMITED',
+        '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.',
+        win.secondsLeft,
+      )
+    }
+  }
+
+  private recordLoginFailure(employeeId: string): void {
+    const win = this.currentWindow()
+    const record = this.loginFailures.get(employeeId)
+    if (record && record.minute === win.minute) {
+      record.count += 1
+    } else {
+      this.loginFailures.set(employeeId, { minute: win.minute, count: 1 })
+    }
   }
 
   async login(request: LoginRequest): Promise<LoginResponse> {
@@ -180,15 +228,23 @@ export class MockApiClient implements ApiClient {
       throw new ApiError(400, 'BAD_REQUEST', '사번과 비밀번호를 모두 입력해 주세요.')
     }
 
+    this.checkLoginAllowed(employeeId)
+
     const user = DEMO_USERS[employeeId]
-    if (!user) {
+    const tooLong = utf8ByteLength(request.password) > BCRYPT_MAX_BYTES
+    if (!user || tooLong) {
+      this.recordLoginFailure(employeeId)
       throw new ApiError(401, 'INVALID_CREDENTIALS', '아이디 또는 비밀번호가 맞지 않아요.')
     }
 
+    this.familySeq += 1
+    const familyId = `f${this.familySeq}`
+    this.activeFamilyGen.set(familyId, 1)
+
     // 로그인 직후 첫 /api/ask에서 401 TOKEN_EXPIRED -> refresh -> 재요청 흐름을 1회 재현하기 위해 expiring 상태로 발급
     return {
-      accessToken: buildMockToken('access', user.employeeId, 1, 'expiring'),
-      refreshToken: buildMockToken('refresh', user.employeeId, 1, 'valid'),
+      accessToken: buildMockToken('access', user.employeeId, familyId, 1, 'expiring'),
+      refreshToken: buildMockToken('refresh', user.employeeId, familyId, 1, 'valid'),
       tokenType: 'Bearer',
       expiresIn: ACCESS_EXPIRES_IN,
       user,
@@ -201,16 +257,27 @@ export class MockApiClient implements ApiClient {
       throw new ApiError(400, 'BAD_REQUEST', '필수 값이 비어 있어요.')
     }
     const parsed = parseMockToken(request.refreshToken)
-    if (!parsed || parsed.type !== 'refresh' || this.revokedRefreshTokens.has(request.refreshToken)) {
+    if (!parsed || parsed.type !== 'refresh') {
       throw new ApiError(401, 'INVALID_TOKEN', '로그인이 필요해요. 다시 로그인해 주세요.')
     }
 
-    // api.md 2장: 한 번 쓴 refresh 토큰은 재사용 불가
-    this.revokedRefreshTokens.add(request.refreshToken)
+    if (this.revokedFamilies.has(parsed.familyId)) {
+      throw new ApiError(401, 'INVALID_TOKEN', '로그인이 필요해요. 다시 로그인해 주세요.')
+    }
+
+    const expectedGen = this.activeFamilyGen.get(parsed.familyId)
+    if (expectedGen !== undefined && expectedGen !== parsed.generation) {
+      // 이미 사용한 refresh 토큰 재사용 감지 → 해당 로그인에서 이어진 토큰 가족 전체 폐기
+      this.revokedFamilies.add(parsed.familyId)
+      this.activeFamilyGen.delete(parsed.familyId)
+      throw new ApiError(401, 'INVALID_TOKEN', '로그인이 필요해요. 다시 로그인해 주세요.')
+    }
+
     const nextGen = parsed.generation + 1
+    this.activeFamilyGen.set(parsed.familyId, nextGen)
     return {
-      accessToken: buildMockToken('access', parsed.employeeId, nextGen, 'valid'),
-      refreshToken: buildMockToken('refresh', parsed.employeeId, nextGen, 'valid'),
+      accessToken: buildMockToken('access', parsed.employeeId, parsed.familyId, nextGen, 'valid'),
+      refreshToken: buildMockToken('refresh', parsed.employeeId, parsed.familyId, nextGen, 'valid'),
       tokenType: 'Bearer',
       expiresIn: ACCESS_EXPIRES_IN,
     }
@@ -219,8 +286,10 @@ export class MockApiClient implements ApiClient {
   async logout(refreshToken: string, _accessToken: string | null): Promise<void> {
     if (!this.disableDelay) await sleep(150)
     // api.md 2-1: 폐기 후 항상 204(본문 없음)와 동일하게 성공 반환
-    if (refreshToken.trim()) {
-      this.revokedRefreshTokens.add(refreshToken)
+    const parsed = parseMockToken(refreshToken)
+    if (parsed && parsed.type === 'refresh') {
+      this.revokedFamilies.add(parsed.familyId)
+      this.activeFamilyGen.delete(parsed.familyId)
     }
   }
 
