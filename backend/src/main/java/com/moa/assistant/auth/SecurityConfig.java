@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -13,8 +14,6 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
@@ -33,6 +32,9 @@ import tools.jackson.databind.json.JsonMapper;
  * 보안 설정. 세션 없이(STATELESS) JWT만 쓴다. 쿠키를 안 쓰므로 CSRF 보호는 끈다 (토큰은 Authorization 헤더로만).
  */
 @Configuration
+// 웹 서버로 켤 때만. ingest·평가 작업(web-application-type=none)에는 HttpSecurity가 없어서, 이게 없으면 앱이 아예 안 켜짐
+// (6일차에 넣고 9일차에 evalAnswer를 돌리다 발견 — 6~8일차엔 그 작업들을 안 돌려서 몰랐음)
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class SecurityConfig {
 
     @Bean
@@ -95,11 +97,6 @@ class SecurityConfig {
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
         response.getWriter().write(json.writeValueAsString(Map.of("error", Map.of("code", code, "message", message))));
-    }
-
-    @Bean
-    PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
     }
 
     /** 화면(Vite 개발 서버)이 /api/**를 부를 수 있게. Security 필터가 먼저 받으므로 CORS도 여기서 */
