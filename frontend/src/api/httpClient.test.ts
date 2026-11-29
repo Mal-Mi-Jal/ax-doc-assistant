@@ -35,7 +35,7 @@ describe('HttpApiClient (mocked fetch)', () => {
       refreshToken: 'ref-1',
       tokenType: 'Bearer',
       expiresIn: 900,
-      user: { employeeId: 'dev01', name: '정태호', dept: 'DEV', deptName: '개발팀' },
+      user: { employeeId: 'dev01', name: '정태호', dept: 'DEV', deptName: '개발팀', role: 'USER' },
     }
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
@@ -73,7 +73,7 @@ describe('HttpApiClient (mocked fetch)', () => {
           refreshToken: 'r1',
           tokenType: 'Bearer',
           expiresIn: 900,
-          user: { employeeId: 'dev01', name: '정태호', dept: 'DEV', deptName: '개발팀' },
+          user: { employeeId: 'dev01', name: '정태호', dept: 'DEV', deptName: '개발팀', role: 'USER' },
         }),
       )
       .mockResolvedValueOnce(
@@ -293,5 +293,48 @@ describe('HttpApiClient (mocked fetch)', () => {
 
     // fetch 자체가 실패 -> NetworkError
     await expect(client.me('acc-1')).rejects.toBeInstanceOf(NetworkError)
+  })
+
+  it('관리자 API(/api/admin/metrics, /api/admin/questions)는 쿼리와 Bearer 헤더를 보내고 403 FORBIDDEN을 매핑한다', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        jsonResponse({
+          from: '2026-11-24',
+          to: '2026-11-30',
+          days: 7,
+          total: 0,
+          answered: 0,
+          notFound: 0,
+          blocked: 0,
+          cached: 0,
+          cacheHitRate: 0,
+          llmCalls: 0,
+          latencyMs: null,
+          cachedLatencyMs: null,
+          byDept: [],
+          byDay: [],
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ items: [] }))
+      .mockResolvedValueOnce(
+        jsonResponse({ error: { code: 'FORBIDDEN', message: 'forbidden' } }, 403),
+      )
+
+    const client = new HttpApiClient(BASE_URL)
+    const metrics = await client.getAdminMetrics(7, 'admin-acc')
+    expect(metrics.days).toBe(7)
+    expect(fetchSpy.mock.calls[0][0]).toBe(`${BASE_URL}/api/admin/metrics?days=7`)
+    expect(getRequestHeaders(fetchSpy.mock.calls[0][1]).Authorization).toBe('Bearer admin-acc')
+
+    const questions = await client.getAdminQuestions(20, 'admin-acc')
+    expect(questions.items).toEqual([])
+    expect(fetchSpy.mock.calls[1][0]).toBe(`${BASE_URL}/api/admin/questions?limit=20`)
+
+    await expect(client.getAdminMetrics(7, 'user-acc')).rejects.toMatchObject({
+      status: 403,
+      code: 'FORBIDDEN',
+      message: '관리자만 볼 수 있어요',
+    })
   })
 })

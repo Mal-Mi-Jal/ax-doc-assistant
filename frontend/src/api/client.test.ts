@@ -16,6 +16,7 @@ const DEV_USER: User = {
   name: '정태호',
   dept: 'DEV',
   deptName: '개발팀',
+  role: 'USER',
 }
 
 function createFakeApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
@@ -26,6 +27,8 @@ function createFakeApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
     me: vi.fn(),
     ask: vi.fn(),
     getDocument: vi.fn(),
+    getAdminMetrics: vi.fn(),
+    getAdminQuestions: vi.fn(),
     ...overrides,
   }
 }
@@ -391,5 +394,51 @@ describe('MockApiClient (응답 분기 및 부서 권한 격리)', () => {
     // 별도 로그인 세션(다른 가족)은 영향받지 않음
     const otherRotated = await mockApi.refresh({ refreshToken: otherSession.refreshToken })
     expect(otherRotated.accessToken).toBeTruthy()
+  })
+
+  it('api.md v1.7: admin01(ADMIN)은 관리자 지표·질문 조회가 가능하고, 일반 USER는 403 FORBIDDEN을 받는다', async () => {
+    const fixedNow = Date.parse('2026-11-30T02:00:00Z') // KST 2026-11-30 11:00
+    const mockApi = new MockApiClient({ disableDelay: true, now: () => fixedNow })
+
+    // admin01 로그인 -> role: ADMIN, dept: HR
+    const adminStore = createMemoryTokenStore()
+    const adminSession = createAuthSessionClient(mockApi, adminStore)
+    const adminUser = await adminSession.login('admin01', 'pw')
+    expect(adminUser).toMatchObject({ employeeId: 'admin01', dept: 'HR', role: 'ADMIN' })
+
+    const metrics7 = await adminSession.getAdminMetrics(7)
+    expect(metrics7.days).toBe(7)
+    expect(metrics7.from).toBe('2026-11-24')
+    expect(metrics7.to).toBe('2026-11-30')
+    expect(metrics7.byDept.map((d) => d.dept)).toEqual(['HR', 'DEV', 'SALES', 'FIN'])
+    expect(metrics7.byDay).toHaveLength(7)
+    expect(metrics7.byDay.some((d) => d.total === 0)).toBe(true)
+    expect(metrics7.byDept.reduce((sum, d) => sum + d.total, 0)).toBe(metrics7.total)
+
+    // 1일 조회는 캐시 0건 -> cachedLatencyMs가 null
+    const metrics1 = await adminSession.getAdminMetrics(1)
+    expect(metrics1.byDay).toHaveLength(1)
+    expect(metrics1.cachedLatencyMs).toBeNull()
+
+    const recent = await adminSession.getAdminQuestions(3)
+    expect(recent.items).toHaveLength(3)
+
+    // 일반 USER(dev01)가 관리자 API 호출 시 403 FORBIDDEN (토큰은 지워지지 않음)
+    const userStore = createMemoryTokenStore()
+    const userSession = createAuthSessionClient(mockApi, userStore)
+    const devUser = await userSession.login('dev01', 'pw')
+    expect(devUser.role).toBe('USER')
+
+    await expect(userSession.getAdminMetrics(7)).rejects.toMatchObject({
+      status: 403,
+      code: 'FORBIDDEN',
+      message: '관리자만 볼 수 있어요',
+    })
+    await expect(userSession.getAdminQuestions(20)).rejects.toMatchObject({
+      status: 403,
+      code: 'FORBIDDEN',
+      message: '관리자만 볼 수 있어요',
+    })
+    expect(userStore.getRefreshToken()).not.toBeNull()
   })
 })

@@ -169,7 +169,12 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
                 onClick={() => handleSelectDemo(account.employeeId)}
                 disabled={submitting}
               >
-                <span className="demo-chip-id">{account.employeeId}</span>
+                <span className="demo-chip-id">
+                  {account.employeeId}
+                  {account.role === 'ADMIN' && (
+                    <span className="role-admin-badge">ADMIN</span>
+                  )}
+                </span>
                 <span className="demo-chip-meta">
                   {account.name} · {account.deptName}
                 </span>

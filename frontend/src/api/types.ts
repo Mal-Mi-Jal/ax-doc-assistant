@@ -1,10 +1,13 @@
 export type Dept = 'HR' | 'DEV' | 'SALES' | 'FIN'
 
+export type UserRole = 'USER' | 'ADMIN'
+
 export type ApiErrorCode =
   | 'BAD_REQUEST'
   | 'INVALID_CREDENTIALS'
   | 'TOKEN_EXPIRED'
   | 'INVALID_TOKEN'
+  | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'RATE_LIMITED'
   | 'INTERNAL'
@@ -50,6 +53,7 @@ export interface User {
   name: string
   dept: Dept
   deptName: string
+  role: UserRole
 }
 
 export interface LoginRequest {
@@ -117,6 +121,63 @@ export interface DocumentResponse {
   sections: DocumentSection[]
 }
 
+export interface LatencyPercentiles {
+  p50: number
+  p95: number
+}
+
+export interface DeptMetric {
+  dept: Dept
+  deptName: string
+  total: number
+  answered: number
+  notFound: number
+  blocked: number
+}
+
+export interface DayMetric {
+  date: string
+  total: number
+  answered: number
+  notFound: number
+  blocked: number
+}
+
+export interface AdminMetricsResponse {
+  from: string
+  to: string
+  days: number
+  total: number
+  answered: number
+  notFound: number
+  blocked: number
+  cached: number
+  cacheHitRate: number
+  llmCalls: number
+  latencyMs: LatencyPercentiles | null
+  cachedLatencyMs: LatencyPercentiles | null
+  byDept: DeptMetric[]
+  byDay: DayMetric[]
+}
+
+export interface AdminQuestionItem {
+  id: number
+  createdAt: string
+  employeeId: string
+  dept: Dept
+  question: string
+  status: AskStatus
+  cached: boolean
+  model: 'local' | 'haiku' | null
+  latencyMs: number
+  citedDocIds: string[]
+  reason: string | null
+}
+
+export interface AdminQuestionsResponse {
+  items: AdminQuestionItem[]
+}
+
 export interface ApiClient {
   login(request: LoginRequest): Promise<LoginResponse>
   refresh(request: RefreshRequest): Promise<RefreshResponse>
@@ -124,4 +185,6 @@ export interface ApiClient {
   me(accessToken: string): Promise<User>
   ask(request: AskRequest, accessToken: string): Promise<AskResponse>
   getDocument(docId: string, accessToken: string): Promise<DocumentResponse>
+  getAdminMetrics(days: number, accessToken: string): Promise<AdminMetricsResponse>
+  getAdminQuestions(limit: number, accessToken: string): Promise<AdminQuestionsResponse>
 }

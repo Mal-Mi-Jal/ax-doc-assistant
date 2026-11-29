@@ -1,6 +1,8 @@
 import {
   ApiError,
   NetworkError,
+  type AdminMetricsResponse,
+  type AdminQuestionsResponse,
   type ApiClient,
   type ApiErrorCode,
   type ApiErrorResponse,
@@ -19,6 +21,7 @@ const VALID_ERROR_CODES: ReadonlySet<string> = new Set<ApiErrorCode>([
   'INVALID_CREDENTIALS',
   'TOKEN_EXPIRED',
   'INVALID_TOKEN',
+  'FORBIDDEN',
   'NOT_FOUND',
   'RATE_LIMITED',
   'INTERNAL',
@@ -79,17 +82,21 @@ export class HttpApiClient implements ApiClient {
         ? 'BAD_REQUEST'
         : response.status === 401
           ? 'INVALID_TOKEN'
-          : response.status === 404
-            ? 'NOT_FOUND'
-            : response.status === 429
-              ? 'RATE_LIMITED'
-              : 'INTERNAL'
+          : response.status === 403
+            ? 'FORBIDDEN'
+            : response.status === 404
+              ? 'NOT_FOUND'
+              : response.status === 429
+                ? 'RATE_LIMITED'
+                : 'INTERNAL'
     const message =
-      typeof errorObj?.message === 'string' && errorObj.message.length > 0
-        ? errorObj.message
-        : code === 'NOT_FOUND'
-          ? '문서를 찾을 수 없어요'
-          : '잠시 후 다시 시도해 주세요.'
+      code === 'FORBIDDEN'
+        ? '관리자만 볼 수 있어요'
+        : typeof errorObj?.message === 'string' && errorObj.message.length > 0
+          ? errorObj.message
+          : code === 'NOT_FOUND'
+            ? '문서를 찾을 수 없어요'
+            : '잠시 후 다시 시도해 주세요.'
     const retryAfterSeconds =
       typeof errorObj?.retryAfterSeconds === 'number' ? errorObj.retryAfterSeconds : undefined
 
@@ -160,5 +167,25 @@ export class HttpApiClient implements ApiClient {
       method: 'GET',
       accessToken,
     })
+  }
+
+  getAdminMetrics(days: number, accessToken: string): Promise<AdminMetricsResponse> {
+    return this.requestJson<AdminMetricsResponse>(
+      `/api/admin/metrics?days=${encodeURIComponent(String(days))}`,
+      {
+        method: 'GET',
+        accessToken,
+      },
+    )
+  }
+
+  getAdminQuestions(limit: number, accessToken: string): Promise<AdminQuestionsResponse> {
+    return this.requestJson<AdminQuestionsResponse>(
+      `/api/admin/questions?limit=${encodeURIComponent(String(limit))}`,
+      {
+        method: 'GET',
+        accessToken,
+      },
+    )
   }
 }
