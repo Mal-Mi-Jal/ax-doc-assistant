@@ -5,12 +5,15 @@ import {
   setSessionInvalidatedHandler,
 } from './api/client'
 import type { User } from './api/types'
+import { AdminDashboard } from './components/AdminDashboard'
+import { AppHeader, type AppTab } from './components/AppHeader'
 import { ChatPage } from './components/ChatPage'
 import { LoginPage } from './components/LoginPage'
 import './App.css'
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null)
+  const [activeTab, setActiveTab] = useState<AppTab>('chat')
   const [checkingSession, setCheckingSession] = useState(true)
   const [restoreError, setRestoreError] = useState<string | null>(null)
   const [sessionNotice, setSessionNotice] = useState<string | null>(null)
@@ -35,6 +38,7 @@ export default function App() {
   useEffect(() => {
     setSessionInvalidatedHandler(() => {
       setUser(null)
+      setActiveTab('chat')
       setRestoreError(null)
       setSessionNotice('인증이 만료되어 로그아웃되었습니다. 다시 로그인해 주세요.')
     })
@@ -65,6 +69,7 @@ export default function App() {
   function handleLoginSuccess(loggedInUser: User) {
     setSessionNotice(null)
     setRestoreError(null)
+    setActiveTab('chat')
     setUser(loggedInUser)
   }
 
@@ -72,6 +77,7 @@ export default function App() {
     await logout()
     setSessionNotice(null)
     setRestoreError(null)
+    setActiveTab('chat')
     setUser(null)
   }
 
@@ -113,5 +119,22 @@ export default function App() {
     )
   }
 
-  return <ChatPage user={user} onLogout={handleLogout} />
+  const showingDashboard = user.role === 'ADMIN' && activeTab === 'dashboard'
+
+  return (
+    <div className="chat-shell">
+      <AppHeader
+        user={user}
+        activeTab={showingDashboard ? 'dashboard' : 'chat'}
+        onSelectTab={setActiveTab}
+        onLogout={handleLogout}
+      />
+
+      <div className="tab-panel" hidden={showingDashboard}>
+        <ChatPage user={user} />
+      </div>
+
+      {showingDashboard && <AdminDashboard />}
+    </div>
+  )
 }

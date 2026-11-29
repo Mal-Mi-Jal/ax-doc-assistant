@@ -3,6 +3,8 @@ import { MockApiClient } from './mockClient'
 import { defaultTokenStore, type TokenStore } from './tokenStore'
 import {
   ApiError,
+  type AdminMetricsResponse,
+  type AdminQuestionsResponse,
   type ApiClient,
   type AskResponse,
   type DocumentResponse,
@@ -28,6 +30,8 @@ export interface AuthSessionClient {
   restoreSession(): Promise<RestoreSessionResult>
   askQuestion(question: string): Promise<{ response: AskResponse; tokenRefreshed: boolean }>
   getDocument(docId: string): Promise<DocumentResponse>
+  getAdminMetrics(days?: number): Promise<AdminMetricsResponse>
+  getAdminQuestions(limit?: number): Promise<AdminQuestionsResponse>
   logout(): Promise<void>
 }
 
@@ -163,6 +167,16 @@ export function createAuthSessionClient(
       return data
     },
 
+    async getAdminMetrics(days = 7) {
+      const { data } = await withAuthRetry((token) => apiClient.getAdminMetrics(days, token))
+      return data
+    },
+
+    async getAdminQuestions(limit = 20) {
+      const { data } = await withAuthRetry((token) => apiClient.getAdminQuestions(limit, token))
+      return data
+    },
+
     async logout() {
       const refreshToken = tokenStore.getRefreshToken()
       const accessToken = tokenStore.getAccessToken()
@@ -208,6 +222,14 @@ export function askQuestion(
 
 export function getDocument(docId: string): Promise<DocumentResponse> {
   return defaultSessionClient.getDocument(docId)
+}
+
+export function getAdminMetrics(days = 7): Promise<AdminMetricsResponse> {
+  return defaultSessionClient.getAdminMetrics(days)
+}
+
+export function getAdminQuestions(limit = 20): Promise<AdminQuestionsResponse> {
+  return defaultSessionClient.getAdminQuestions(limit)
 }
 
 export function logout(): Promise<void> {

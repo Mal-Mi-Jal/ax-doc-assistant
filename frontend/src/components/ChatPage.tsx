@@ -13,7 +13,6 @@ import { DocumentViewerModal } from './DocumentViewerModal'
 
 interface ChatPageProps {
   user: User
-  onLogout: () => Promise<void> | void
 }
 
 interface ChatMessage {
@@ -29,7 +28,7 @@ interface RetryBannerState {
   lastQuestion: string
 }
 
-export function ChatPage({ user, onLogout }: ChatPageProps) {
+export function ChatPage({ user }: ChatPageProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [question, setQuestion] = useState('')
   const [inputError, setInputError] = useState<string | null>(null)
@@ -128,41 +127,7 @@ export function ChatPage({ user, onLogout }: ChatPageProps) {
   }
 
   return (
-    <div className="chat-shell">
-      <header className="chat-header">
-        <div className="chat-header-left">
-          <span className="brand-mark brand-mark-sm" aria-hidden="true">
-            M
-          </span>
-          <div className="chat-header-titles">
-            <h1 className="chat-title">모아상회 사내 문서 AI 어시스턴트</h1>
-            <p className="chat-subtitle">
-              전사 공개 문서 + {user.deptName}({user.dept}) 문서 범위만 검색합니다
-            </p>
-          </div>
-        </div>
-
-        <div className="chat-header-right">
-          <span className={`mode-badge ${IS_MOCK_MODE ? 'mode-mock' : 'mode-live'}`}>
-            {IS_MOCK_MODE ? 'Mock API' : '실제 서버'}
-          </span>
-          <div className="user-badge" aria-label="로그인 사용자 정보">
-            <span className="user-name">{user.name}</span>
-            <span className="user-dept">
-              {user.deptName} · {user.dept}
-            </span>
-          </div>
-          <button
-            type="button"
-            className="ghost-button"
-            aria-label="로그아웃"
-            onClick={() => void onLogout()}
-          >
-            로그아웃
-          </button>
-        </div>
-      </header>
-
+    <div className="chat-body">
       <main className="chat-main">
         <div className="messages-container" aria-live="polite">
           {messages.length === 0 ? (
