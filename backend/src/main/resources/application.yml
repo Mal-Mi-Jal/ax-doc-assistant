@@ -60,7 +60,7 @@ app:
     access-ttl: 15m
     refresh-ttl: 7d
   demo:
-    password: ${DEMO_PASSWORD:} # 비어 있으면 데모 계정(hr01/dev01/sales01/fin01)을 만들지 않음. .env에 직접 정함
+    password: ${DEMO_PASSWORD:} # 비어 있으면 데모 계정(hr01/dev01/sales01/fin01, 관리자 admin01)을 만들지 않음. .env에 직접 정함
   rate-limit:
     ask-per-minute: 10          # 한 사람이 1분에 질문 10번까지 (로컬 GPU 하나를 여럿이 씀)
     login-failures-per-minute: 5  # 같은 아이디로 1분에 로그인 실패 5번이면 그 1분이 끝날 때까지 막음

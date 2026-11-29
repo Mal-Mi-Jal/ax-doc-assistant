@@ -12,6 +12,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import com.moa.assistant.ops.RateLimiter;
@@ -37,7 +38,8 @@ class ApiExceptionHandler {
         return ResponseEntity.status(e.status()).body(body(e.code(), e.getMessage()));
     }
 
-    @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
+    @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class,
+            MethodArgumentTypeMismatchException.class})  // ?days=abc 같은 값도 500이 아니라 400
     ResponseEntity<Map<String, Object>> badRequest(Exception e) {
         return ResponseEntity.badRequest().body(body("BAD_REQUEST", "요청 값이 올바르지 않아요."));
     }

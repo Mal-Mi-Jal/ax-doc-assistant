@@ -116,6 +116,22 @@ def main():
     s2, _, _ = call("POST", "/api/auth/refresh", {"refreshToken": new})
     check(s == 204 and s2 == 401, f"로그아웃 → {s}, 그 토큰으로 refresh → {s2}")
 
+    print("\n== 5. 관리자 대시보드 (10일차, docs/api.md 7장)")
+    s, b, _ = call("GET", "/api/admin/metrics", token=tokens["dev01"]["accessToken"])
+    check(s == 403 and b["error"]["code"] == "FORBIDDEN", f"일반 직원(dev01) → 지표 {s} {b['error']['code'] if b else ''}")
+    s, b, _ = call("POST", "/api/auth/login", {"employeeId": "admin01", "password": pw})
+    check(s == 200 and b["user"]["role"] == "ADMIN", f"admin01 로그인 → {s} role={b['user']['role'] if s == 200 else b}")
+    if s == 200:
+        admin = b["accessToken"]
+        s, m, ms = call("GET", "/api/admin/metrics?days=7", token=admin)
+        ok = s == 200 and m["total"] >= len(cases) and len(m["byDay"]) == 7 and len(m["byDept"]) == 4
+        check(ok, f"지표 → {s} ({ms} ms) 질문 {m.get('total') if s == 200 else '-'}개, "
+                  f"캐시 적중률 {m.get('cacheHitRate') if s == 200 else '-'}, LLM {m.get('llmCalls') if s == 200 else '-'}회, "
+                  f"지연 {m.get('latencyMs') if s == 200 else '-'}")
+        s, q, _ = call("GET", "/api/admin/questions?limit=3", token=admin)
+        check(s == 200 and len(q["items"]) == 3, f"최근 질문 3개 → {s} " +
+              (str([(i["employeeId"], i["status"], i["reason"]) for i in q["items"]]) if s == 200 else ""))
+
     failed = [label for ok, label in results if not ok]
     print(f"\n결과: {len(results) - len(failed)} / {len(results)} 통과")
     return 1 if failed else 0

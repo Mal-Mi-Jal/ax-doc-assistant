@@ -34,6 +34,11 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.BAD_REQUEST, "BAD_REQUEST", message);
     }
 
+    /** 관리자 전용 API를 일반 직원이 부름 (docs/api.md 7장). role은 요청마다 DB에서 확인 */
+    public static ApiException forbidden() {
+        return new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "관리자만 볼 수 있어요.");
+    }
+
     /** 없는 문서와 볼 권한이 없는 문서를 구별하지 않는다 (문서가 있다는 사실도 흘리지 않음) */
     public static ApiException notFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "문서를 찾을 수 없어요.");
