@@ -1,4 +1,4 @@
-# API 약속 (화면 ↔ 서버) — v1.6
+# API 약속 (화면 ↔ 서버) — v1.7
 
 > 2026-11-24, Claude 작성. 화면(`frontend/`, Gemini)과 서버(`backend/`, Claude)가 이 문서 하나만 보고 따로 만든 뒤 붙입니다.
 > **바꿀 때:** Claude가 이 파일을 고치고 버전을 올린 뒤 Gemini에게 알립니다. Gemini는 읽기만 합니다 (orca-run.md 2장).
@@ -27,6 +27,7 @@
 | 401 | `INVALID_CREDENTIALS` | 로그인 실패 (아이디·비밀번호 틀림) | 로그인 화면에 `message` 표시 |
 | 401 | `TOKEN_EXPIRED` | access 토큰 만료 | `/api/auth/refresh`를 한 번 부르고 원래 요청을 다시 보냄 |
 | 401 | `INVALID_TOKEN` | 토큰이 없거나 위조, refresh 실패 | 토큰을 지우고 로그인 화면으로 |
+| 403 | `FORBIDDEN` | 관리자 전용 API(7장)를 일반 직원이 부름 (v1.7) | "관리자만 볼 수 있어요" |
 | 404 | `NOT_FOUND` | 없는 문서, **또는 볼 권한이 없는 문서** (둘을 구별하지 않음) | "문서를 찾을 수 없어요" |
 | 429 | `RATE_LIMITED` | 사용량 제한 초과: 질문 1분 10회 / 같은 아이디 로그인 실패 1분 5회 (8일차 ✅) | `retryAfterSeconds`초 뒤에 다시 하라고 표시 (응답 헤더 `Retry-After`에도 같은 값) |
 | 405 / 415 | `BAD_REQUEST` | 잘못된 요청 방식(GET으로 로그인 등) / JSON이 아닌 본문 (v1.6) | `message` 표시 |
@@ -48,7 +49,7 @@
   "refreshToken": "eyJ...",
   "tokenType": "Bearer",
   "expiresIn": 900,
-  "user": { "employeeId": "dev01", "name": "정태호", "dept": "DEV", "deptName": "개발팀" }
+  "user": { "employeeId": "dev01", "name": "정태호", "dept": "DEV", "deptName": "개발팀", "role": "USER" }
 }
 ```
 
@@ -89,10 +90,11 @@
 
 응답 200
 ```json
-{ "employeeId": "dev01", "name": "정태호", "dept": "DEV", "deptName": "개발팀" }
+{ "employeeId": "dev01", "name": "정태호", "dept": "DEV", "deptName": "개발팀", "role": "USER" }
 ```
 
 - `dept`: `HR` / `DEV` / `SALES` / `FIN`
+- `role`: `USER` / `ADMIN` (v1.7). 화면은 `ADMIN`일 때만 "대시보드" 탭을 보여 줌. **권한 판단은 서버가 요청마다 DB로** 하므로, 화면에서 탭을 숨기는 건 편의일 뿐 보안 장치가 아님
 - 화면은 새로고침 뒤 토큰이 남아 있으면 이걸로 로그인 상태를 확인
 - 로그인 직후에는 부르지 않아도 됨 (1장 로그인 응답에 같은 `user`가 들어 있음)
 
@@ -192,6 +194,77 @@ access 토큰은 메모리에만 있으므로 새로고침하면 사라지고, s
   - 서버는 HTML로 바꾸지 않음. 화면도 이 글을 HTML로 끼워 넣지 않음(`dangerouslySetInnerHTML` 금지, XSS 방지)
   - 화면 표시: 지금은 `white-space: pre-wrap`으로 충분. 7일차에 표·굵게를 보이고 싶으면 **HTML을 실행하지 않는** 마크다운 렌더러로 (예: `react-markdown` 기본 설정). 우선순위 낮음 — 일정이 밀리면 생략
 
+## 7. 관리자 대시보드 (v1.7, 10일차) — `ADMIN`만
+
+공통: 로그인 필요 + **요청마다 DB에서 `role = ADMIN`인지 확인**. 아니면 403 `FORBIDDEN` (어떤 지표도 주지 않음).
+원천은 질문 로그(`question_logs`, 8일차). 가상 직원·가상 문서만 다루는 데모라 질문 원문을 보여 줌 (실제 서비스라면 보관 기간·마스킹 정책 필요).
+
+### 7-1. 지표 — `GET /api/admin/metrics?days=7`
+
+- `days`: 1~30, 기본 7. 오늘 포함 최근 N일 (서버 시간대 Asia/Seoul)
+
+응답 200
+```json
+{
+  "from": "2026-11-24",
+  "to": "2026-11-30",
+  "days": 7,
+  "total": 128,
+  "answered": 90,
+  "notFound": 30,
+  "blocked": 8,
+  "cached": 20,
+  "cacheHitRate": 0.156,
+  "llmCalls": 95,
+  "latencyMs": { "p50": 640, "p95": 1800 },
+  "cachedLatencyMs": { "p50": 6, "p95": 12 },
+  "byDept": [
+    { "dept": "DEV", "deptName": "개발팀", "total": 40, "answered": 30, "notFound": 8, "blocked": 2 }
+  ],
+  "byDay": [
+    { "date": "2026-11-24", "total": 0, "answered": 0, "notFound": 0, "blocked": 0 },
+    { "date": "2026-11-30", "total": 12, "answered": 9, "notFound": 2, "blocked": 1 }
+  ]
+}
+```
+
+| 필드 | 뜻 |
+|---|---|
+| `total` / `answered` / `notFound` / `blocked` | 질문 수와 상태별 수 (캐시 적중 포함) |
+| `cached`, `cacheHitRate` | 캐시에서 나간 답 수, 그 비율 (0~1). 질문이 없으면 `0` |
+| `llmCalls` | LLM을 실제로 부른 수 (캐시 적중·"모름 기준값"으로 거른 질문은 안 셈) |
+| `latencyMs` | **캐시가 아닌** 질문의 서버 처리 시간 p50/p95 (ms, 정수). 데이터가 없으면 `null` |
+| `cachedLatencyMs` | 캐시 적중 질문의 p50/p95. 없으면 `null` |
+| `byDept` | 부서 4개 모두 (질문이 없으면 0). 순서 HR, DEV, SALES, FIN |
+| `byDay` | `from`~`to` 하루도 빠짐없이 (질문이 없는 날도 0) — 화면은 그대로 막대그래프로 |
+
+### 7-2. 최근 질문 — `GET /api/admin/questions?limit=20`
+
+- `limit`: 1~100, 기본 20. 최신순
+
+응답 200
+```json
+{
+  "items": [
+    {
+      "id": 123,
+      "createdAt": "2026-11-30T10:21:00+09:00",
+      "employeeId": "dev01",
+      "dept": "DEV",
+      "question": "연차 며칠 전에 내야 돼요?",
+      "status": "ANSWERED",
+      "cached": false,
+      "model": "local",
+      "latencyMs": 640,
+      "citedDocIds": ["pub-leave"],
+      "reason": "ok"
+    }
+  ]
+}
+```
+- `reason`: 왜 이 상태인지 (예: `검색 점수 0.412 < 기준 0.53`, `LLM이 [모름]`, `출처 검사: 숫자 '10'가 인용한 자료에 없음`, `캐시 적중`). 운영자가 "왜 모른다고 했지?"를 바로 보게
+- `dept`는 **물었을 때의** 부서 (나중에 부서가 바뀌어도 그때 권한 범위를 알 수 있게)
+
 ## 5. 데모 계정 (로컬 전용, 가상 직원)
 
 | employeeId | 이름 | 부서 |
@@ -200,6 +273,7 @@ access 토큰은 메모리에만 있으므로 새로고침하면 사라지고, s
 | `dev01` | 정태호 | DEV |
 | `sales01` | 조민서 | SALES |
 | `fin01` | 임다은 | FIN |
+| `admin01` | 박지현 (인사팀장) | HR, **role ADMIN** — 대시보드(7장)를 볼 수 있음. 질문은 인사팀 범위로 (v1.7) |
 
 - 이름은 각 부서 회의록에 나오는 가명
 - **가짜 응답(mock)은 위 네 아이디에 비밀번호가 비어 있지 않으면 통과**. 진짜 서버의 데모 비밀번호는 **각자 저장소 맨 위 `.env`의 `DEMO_PASSWORD`로 정함** (`.env.example` 참고, 비어 있으면 데모 계정을 만들지 않음). 이 문서·저장소에는 적지 않음 (사용자 결정 2026-11-26)
@@ -222,3 +296,4 @@ access 토큰은 메모리에만 있으므로 새로고침하면 사라지고, s
 | v1.4 | 2026-11-26 | 서버 구현에 맞춤: refresh는 Redis 허용 목록(2-1), NOT_FOUND 문구 "담당 부서에 문의", 원문 보기 6일차에 구현(4-5), 데모 비밀번호는 `.env`의 `DEMO_PASSWORD`(5). 응답 모양은 바뀌지 않음 |
 | v1.5 | 2026-11-27 | 8일차 구현 반영: 429 한도(질문 1분 10회, 로그인 실패 1분 5회)·`Retry-After` 헤더, `meta.cached` 동작 설명. 응답 모양은 그대로 |
 | v1.6 | 2026-11-27 | Gemini 보안 검토 반영: refresh 재사용 시 토큰 가족 폐기(2장), 405·415(0-1장), 로그인 비밀번호 72바이트 초과는 INVALID_CREDENTIALS. 성공 응답 모양은 그대로 |
+| v1.7 | 2026-11-30 | 10일차: `user.role`(USER/ADMIN), 403 `FORBIDDEN`, 관리자 대시보드 API(7장: 지표·최근 질문), 데모 관리자 `admin01` |
