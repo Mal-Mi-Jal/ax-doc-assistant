@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createAuthSessionClient } from './client'
+import { createAuthSessionClient, resolveApiBaseUrl } from './client'
 import { HttpApiClient } from './httpClient'
 import { createMemoryTokenStore } from './tokenStore'
 import { ApiError, NetworkError } from './types'
@@ -336,5 +336,39 @@ describe('HttpApiClient (mocked fetch)', () => {
       code: 'FORBIDDEN',
       message: '관리자만 볼 수 있어요',
     })
+  })
+
+  it('resolveApiBaseUrl: 미설정은 개발 기본값(http://localhost:8080), "/"는 동일 출처 상대 경로(/api/...)로 호출한다', async () => {
+    expect(resolveApiBaseUrl(undefined)).toBe('http://localhost:8080')
+    expect(resolveApiBaseUrl('   ')).toBe('http://localhost:8080')
+    expect(resolveApiBaseUrl('http://localhost:8080/')).toBe('http://localhost:8080')
+    expect(resolveApiBaseUrl('/')).toBe('')
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        jsonResponse({
+          employeeId: 'dev01',
+          name: '정태호',
+          dept: 'DEV',
+          deptName: '개발팀',
+          role: 'USER',
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          status: 'ANSWERED',
+          answer: '연차는 3영업일 전 [1].',
+          citations: [{ n: 1, docId: 'pub-leave', title: '휴가 규정', section: '제3조 (신청 시기)' }],
+          meta: { latencyMs: 50, cached: false, model: 'local' },
+        }),
+      )
+
+    const sameOriginClient = new HttpApiClient(resolveApiBaseUrl('/'))
+    await sameOriginClient.me('acc-1')
+    await sameOriginClient.ask({ question: '연차' }, 'acc-1')
+
+    expect(fetchSpy.mock.calls[0][0]).toBe('/api/me')
+    expect(fetchSpy.mock.calls[1][0]).toBe('/api/ask')
   })
 })
