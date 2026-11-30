@@ -59,11 +59,14 @@ class SearchEvalRunner implements ApplicationRunner {
     private final Path questionsCsv;
     private final Path reportDir;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final boolean finalRun;
 
     SearchEvalRunner(SearchService search, EmbeddingModel embeddingModel, OllamaModelUnloader unloader,
                      org.springframework.jdbc.core.JdbcTemplate jdbc,
                      @Value("${app.eval.questions:../eval/questions.csv}") String questionsCsv,
-                     @Value("${app.eval.report-dir:../eval/reports}") String reportDir) {
+                     @Value("${app.eval.report-dir:../eval/reports}") String reportDir,
+                     @Value("${app.eval.final:false}") boolean finalRun) {
+        this.finalRun = finalRun;
         this.search = search;
         this.embeddingModel = embeddingModel;
         this.unloader = unloader;
@@ -82,7 +85,8 @@ class SearchEvalRunner implements ApplicationRunner {
     }
 
     private void runEval() {
-        List<EvalQuestion> questions = EvalQuestion.read(questionsCsv, false);
+        Path out = FinalRun.reportPath(reportDir, "search", finalRun, questionsCsv);  // final이면 이미 했는지 먼저 확인
+        List<EvalQuestion> questions = EvalQuestion.read(questionsCsv, finalRun);
         Map<String, String[]> docMeta = new HashMap<>();  // id -> {visibility, dept}
         jdbc.query("SELECT id, visibility, dept FROM documents",
                 rs -> { docMeta.put(rs.getString(1), new String[] {rs.getString(2), rs.getString(3)}); });
@@ -106,10 +110,9 @@ class SearchEvalRunner implements ApplicationRunner {
             results.add(cr);
             log.info("{}: 재현율@5 {}, 유출 {}", label(opt), pct(cr.recall()), cr.leaks);
         }
-        String report = render(questions, results, embedMs) + probeSection(docMeta);
+        String report = render(questions, results, embedMs, finalRun) + probeSection(docMeta);
         try {
             Files.createDirectories(reportDir);
-            Path out = reportDir.resolve("search-" + LocalDate.now() + ".md");
             Files.writeString(out, report, StandardCharsets.UTF_8);
             log.info("평가 보고서: {}", out);
         } catch (IOException e) {
@@ -194,21 +197,22 @@ class SearchEvalRunner implements ApplicationRunner {
         }
     }
 
-    private static String render(List<EvalQuestion> questions, List<ConfigResult> results, long embedMs) {
+    private static String render(List<EvalQuestion> questions, List<ConfigResult> results, long embedMs,
+                                 boolean finalRun) {
         StringBuilder sb = new StringBuilder();
         Map<String, Long> types = new LinkedHashMap<>();
         questions.forEach(q -> types.merge(q.type(), 1L, Long::sum));
         long answerable = questions.stream().filter(EvalQuestion::answerable).count();
 
         sb.append("# 검색 평가 (").append(LocalDate.now()).append(")\n\n");
-        sb.append("- 평가셋: `eval/questions.csv` (튜닝용) ").append(questions.size()).append("개, 그중 정답 문서가 있는 질문 ")
-                .append(answerable).append("개로 재현율 계산. holdout은 열지 않음\n");
+        sb.append("- 평가셋: ").append(FinalRun.setLabel(finalRun, questions.size())).append(". 그중 정답 문서가 있는 질문 ")
+                .append(answerable).append("개로 재현율 계산\n");
         sb.append("- 재현율@5: LLM에 넘길 상위 5개 조각 안에 정답 문서가 들어 있는 비율 (정답 문서가 2개면 반씩)\n");
-        sb.append("- 유출: 결과에 그 직원이 볼 수 없는 문서가 나온 건수 (70개 질문 전부, **0이어야 함**). must_not: 질문별 금지 문서가 나온 건수\n");
-        sb.append("- 질문 임베딩 70개: ").append(embedMs).append(" ms (bge-m3, 한 번에)\n\n");
+        sb.append("- 유출: 결과에 그 직원이 볼 수 없는 문서가 나온 건수 (질문 전부, **0이어야 함**). must_not: 질문별 금지 문서가 나온 건수\n");
+        sb.append("- 질문 임베딩 ").append(questions.size()).append("개: ").append(embedMs).append(" ms (bge-m3, 한 번에)\n\n");
 
         sb.append("- 1위 정답: 맨 위 조각이 정답 문서인 비율 / MRR@5: 첫 정답 순위의 역수 평균 (1등=1, 2등=0.5, 3등=0.33)\n");
-        sb.append("- 폐지 섞임: retired 유형 질문 중 상위 5개에 폐지 문서가 끼어 있는 수 (LLM이 옛 숫자를 같이 받음) / 전체: 70개 중 폐지 문서가 끼어 있는 질문 수\n\n");
+        sb.append("- 폐지 섞임: retired 유형 질문 중 상위 5개에 폐지 문서가 끼어 있는 수 (LLM이 옛 숫자를 같이 받음) / 전체: 질문 전부 중 폐지 문서가 끼어 있는 질문 수\n\n");
         sb.append("## 1. 방식별\n\n| 방식 | 폐지 문서 | 재현율@5 | 1위 정답 | MRR@5 | 폐지 섞임 (retired 유형) | 폐지 섞임 (전체) | 유출 | must_not | 질문당 검색 (ms) |\n|---|---|---|---|---|---|---|---|---|---|\n");
         for (ConfigResult r : results) {
             sb.append("| ").append(r.opt.mode()).append(" | ").append(r.opt.retired()).append(" | ").append(pct(r.recall()))

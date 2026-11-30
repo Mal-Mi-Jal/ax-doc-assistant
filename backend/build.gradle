@@ -88,3 +88,17 @@ tasks.register('evalAnswer', org.springframework.boot.gradle.tasks.run.BootRun) 
 	workingDir = projectDir
 	args '--app.eval.run=answer', '--spring.main.web-application-type=none'
 }
+
+// holdout final measurement (day 11, ONCE): ./gradlew finalSearch finalAnswer
+// FinalRun refuses to run again if eval/reports/final-<kind>-*.md already exists.
+['Search': 'search', 'Answer': 'answer'].each { name, kind ->
+	tasks.register("final${name}", org.springframework.boot.gradle.tasks.run.BootRun) {
+		group = 'verification'
+		description = "holdout ${kind} final measurement (once)"
+		mainClass = 'com.moa.assistant.AssistantApplication'
+		classpath = sourceSets.main.runtimeClasspath
+		workingDir = projectDir
+		args "--app.eval.run=${kind}", '--app.eval.final=true', '--app.eval.questions=../eval/holdout.csv',
+				'--spring.main.web-application-type=none'
+	}
+}

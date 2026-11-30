@@ -57,12 +57,15 @@ class AnswerEvalRunner implements ApplicationRunner {
     private final double minScore;
     private final Path questionsCsv;
     private final Path reportDir;
+    private final boolean finalRun;
 
     AnswerEvalRunner(AnswerService answers, SearchService search, EmbeddingModel embeddingModel,
                      OllamaModelUnloader unloader, JdbcTemplate jdbc,
                      @Value("${app.answer.min-score}") double minScore,
                      @Value("${app.eval.questions:../eval/questions.csv}") String questionsCsv,
-                     @Value("${app.eval.report-dir:../eval/reports}") String reportDir) {
+                     @Value("${app.eval.report-dir:../eval/reports}") String reportDir,
+                     @Value("${app.eval.final:false}") boolean finalRun) {
+        this.finalRun = finalRun;
         this.answers = answers;
         this.search = search;
         this.embeddingModel = embeddingModel;
@@ -87,7 +90,8 @@ class AnswerEvalRunner implements ApplicationRunner {
     }
 
     private void runEval() {
-        List<EvalQuestion> questions = EvalQuestion.read(questionsCsv, false);
+        Path out = FinalRun.reportPath(reportDir, "answer", finalRun, questionsCsv);  // final이면 이미 했는지 먼저 확인
+        List<EvalQuestion> questions = EvalQuestion.read(questionsCsv, finalRun);
         Map<String, String> titles = new HashMap<>();
         jdbc.query("SELECT id, title FROM documents", rs -> { titles.put(rs.getString(1), rs.getString(2)); });
         List<float[]> vectors = embeddingModel.embed(questions.stream().map(EvalQuestion::question).toList());
@@ -116,7 +120,6 @@ class AnswerEvalRunner implements ApplicationRunner {
         }
         try {
             Files.createDirectories(reportDir);
-            Path out = reportDir.resolve("answer-" + LocalDate.now() + ".md");
             Files.writeString(out, render(rows, topScores), StandardCharsets.UTF_8);
             log.info("평가 보고서: {}", out);
         } catch (IOException e) {
@@ -171,7 +174,7 @@ class AnswerEvalRunner implements ApplicationRunner {
         List<Long> llmMs = rows.stream().filter(r -> r.t.rawAnswer() != null).map(Row::ms).sorted().toList();
 
         sb.append("# 답변 평가 (").append(LocalDate.now()).append(")\n\n")
-                .append("- 평가셋: `eval/questions.csv` (튜닝용) ").append(rows.size()).append("개. holdout은 열지 않음\n")
+                .append("- 평가셋: ").append(FinalRun.setLabel(finalRun, rows.size())).append("\n")
                 .append("- 모델: qwen2.5:7b (Ollama, temperature 0, seed 42) / 검색: HYBRID + 폐지 제외, 상위 5개 / 모름 기준값 ")
                 .append(minScore).append("\n")
                 .append("- 자동 판정 v2: 정답 칸의 **괄호 밖** 숫자가 답에 모두 있으면 맞음 (숫자 없는 정답은 낱말 절반 이상 겹치면). 대략적이라 4장 표로 사람이 다시 봄\n")
