@@ -168,6 +168,16 @@
 - **역할 확인 = 부서와 같은 원칙**: 토큰에 role을 넣으면 강등해도 15분 동안 관리자. 요청마다 DB에서 읽음 (`@PreAuthorize("hasRole")`도 토큰 권한을 보면 같은 문제)
 - 흔한 실수: `@RequestParam int days`로 받으면 `?days=abc`의 타입 오류가 컨트롤러보다 먼저 나서 **일반 직원에게 403 대신 400**이 감 (규칙이 새어 나감). 문자열로 받아 관리자 확인 뒤 검사
 
+## 앱을 컨테이너로: Dockerfile + Compose 전체 실행 (12일차, 2026-12-01, Claude)
+
+- **Dockerfile = 이미지를 만드는 순서표** (Gradle 빌드 스크립트 같은 것). **멀티 스테이지**: 1단계(JDK)에서 `bootJar`로 jar를 만들고, 2단계(JRE)에는 jar 하나만 복사 → Gradle·소스가 최종 이미지에 안 들어감 (`backend/Dockerfile`)
+- 의존성 층을 먼저: `build.gradle`만 복사해 `dependencies`를 받은 뒤 소스를 복사 → 소스만 바뀌면 의존성 층을 캐시로 재사용해 빌드가 빨라짐
+- root로 돌리지 않기: `useradd app` + `USER app` (컨테이너가 뚫려도 권한이 작게)
+- 명령: `docker build -t moa-backend ./backend`, `docker compose up -d --build`, `docker compose ps`, `docker compose logs -f backend`, `docker compose down`
+- **컨테이너 안의 localhost는 그 컨테이너 자신**: DB는 `postgres`, Redis는 `redis`(서비스 이름), PC의 Ollama는 `host.docker.internal`로 찾음 (`docker-compose.yml`의 `DB_HOST`, `OLLAMA_BASE_URL`)
+- **켜지는 순서**: `depends_on` + `condition: service_healthy` → DB가 healthy일 때 백엔드, 백엔드가 healthy일 때 화면. healthcheck는 `curl -fs http://localhost:8080/actuator/health`
+- 흔한 실수 (실제로 겪음): Windows는 `localhost`를 **IPv6(::1)로 먼저** 찾음. 포트를 `127.0.0.1`에만 열면 접속마다 0.2초(curl)~2초(Python) 지연 → `[::1]:3000:80`도 같이 열어 2ms로. 서버가 느린 줄 알기 쉬운 함정 (`127.0.0.1`로 재 보면 바로 구별됨)
+
 ## React (2026-11-24)
 
 - **한 줄**: 화면을 작은 조각(컴포넌트)으로 나누고, 상태(`state`)가 바뀌면 화면을 알아서 다시 그려 주는 UI 라이브러리.

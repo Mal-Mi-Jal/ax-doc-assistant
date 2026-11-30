@@ -1,6 +1,9 @@
-# 로컬 개발용: PostgreSQL(+pgvector) + Redis
-# 켜기:  docker compose up -d      상태: docker compose ps      끄기: docker compose down
-# 앱(backend)은 2일차에는 PC에서 직접 실행 (./gradlew bootRun). 12일차에 앱 컨테이너를 여기에 추가한다.
+# 전체 실행 (12일차): DB + Redis + 백엔드 + 화면. Ollama는 컨테이너가 아니라 이 PC에서 돈다 (GPU를 바로 쓰려고)
+#   켜기:  docker compose up -d --build     상태: docker compose ps     로그: docker compose logs -f backend
+#   끄기:  docker compose down              (데이터까지 지우기: docker compose down -v)
+#   화면:  http://localhost:3000
+# 개발할 때 (백엔드를 PC에서 ./gradlew bootRun): docker compose up -d postgres redis   ← 앱 컨테이너는 켜지 않음
+# 비밀 값(DEMO_PASSWORD, JWT_SECRET)은 저장소 맨 위 .env에서 읽음 (.env.example 참고, 커밋 금지)
 name: moa-assistant
 
 services:
@@ -30,6 +33,45 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  backend:
+    build: ./backend
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      # 컨테이너 안의 localhost는 "자기 자신"이라, 다른 컨테이너는 서비스 이름으로 찾는다
+      DB_HOST: postgres
+      DB_PASSWORD: ${DB_PASSWORD:-moa_local}
+      REDIS_HOST: redis
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}   # 이 PC의 Ollama
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}   # 비어 있으면 데모 계정이 안 생김 → 로그인 불가
+      JWT_SECRET: ${JWT_SECRET:-}
+      # 켤 때 문서를 넣음 (바뀐 문서만 다시 임베딩. 처음이면 40개 전부, bge-m3 필요)
+      APP_INGEST_RUN: "true"
+      DOCS_DIR: /app/data/docs
+      REPO_ROOT: /app
+    volumes:
+      - ./data/docs:/app/data/docs:ro     # 문서는 읽기만
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Linux에서도 이 이름으로 PC를 찾게 (Docker Desktop은 원래 됨)
+    ports:
+      - "127.0.0.1:8080:8080"             # 화면은 nginx를 거치지만, smoke_api.py로 직접 확인할 수 있게 열어 둠
+      - "[::1]:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+  frontend:
+    build: ./frontend                     # VITE_USE_MOCK=false, VITE_API_BASE_URL=/ (같은 출처, nginx가 /api를 backend로)
+    depends_on:
+      backend: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:3000:80"
+      - "[::1]:3000:80"                   # Windows는 localhost를 IPv6(::1)로 먼저 찾음 → 없으면 접속마다 0.2~2초 지연
 
 volumes:
   pgdata:

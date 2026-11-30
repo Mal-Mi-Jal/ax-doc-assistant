@@ -39,10 +39,18 @@ def call(method, path, body=None, token=None):
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
             raw = r.read()
-            return r.status, (json.loads(raw) if raw else None), int((time.time() - start) * 1000)
+            return r.status, parse(raw), int((time.time() - start) * 1000)
     except urllib.error.HTTPError as e:
         raw = e.read()
-        return e.code, (json.loads(raw) if raw else None), int((time.time() - start) * 1000)
+        return e.code, parse(raw), int((time.time() - start) * 1000)
+
+
+def parse(raw):
+    """JSON이 아니면 None (nginx를 거칠 때 /actuator/health는 화면 HTML이 옴)"""
+    try:
+        return json.loads(raw) if raw else None
+    except ValueError:
+        return None
 
 
 results = []  # (통과?, 내용)
@@ -59,7 +67,7 @@ def main():
         print("DEMO_PASSWORD가 없습니다. 저장소 맨 위 .env에 DEMO_PASSWORD=... 를 적고 백엔드를 다시 켜 주세요.")
         return 1
     try:
-        call("GET", "/actuator/health")
+        call("GET", "/actuator/health")  # nginx(3000)를 거치면 404지만 "켜져 있음"은 확인됨 (call이 HTTP 오류를 받아 줌)
     except urllib.error.URLError:
         print(f"백엔드에 연결할 수 없습니다 ({BASE}). backend 폴더에서 ./gradlew bootRun 으로 켜 주세요.")
         return 1

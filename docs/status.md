@@ -2,7 +2,7 @@
 
 > 누가 무엇을 했고, 지금 어디까지 왔는지 적는 파일입니다. 자세한 규칙은 `docs/orca-run.md`, 설계는 `docs/plan.md`.
 > **고치는 규칙:** 이 파일은 Claude(조정자)만 관리합니다. Gemini는 작업이 끝나면 커밋하고 "무엇을 어디에 넣었는지"를 보고만 하며, 이 파일은 고치지 않습니다. Claude가 그 보고와 커밋을 확인해서 3장에 옮깁니다 (한 사람만 써서 합칠 때 충돌이 나지 않게).
-> 마지막 갱신: 2026-11-30 (11일차), Claude
+> 마지막 갱신: 2026-12-01 (12일차), Claude
 
 ## 1. 현재 위치 — 1일차 끝 ✅
 
@@ -22,7 +22,7 @@
 | 9일차 | ✅ | Claude: 튜닝 5가지 시도 → **최종 = 기준선 유지** (정답 78%·사람 41/50·모름 95%·유출 0) + ingest/평가가 6일차부터 안 켜지던 버그 고침 (테스트 86개) / Gemini: 로그인 429 화면 + 8일차 ops 코드 검토 |
 | 10일차 | ✅ | **범위: 지표 대시보드만 (사용자 결정, 문서 올리기 제외)** / Claude: api.md v1.7 + role(V5) + admin01 + 지표·최근 질문 API ✅ (테스트 102개, smoke 21/21) / Gemini: 대시보드 탭 ✅ (`efb180c`, 화면 테스트 40개) |
 | 11일차 | ✅ | Claude: **holdout 최종 측정 1회** — 재현율@5 100%, 정답 사람 17/22 (부분 포함 20/22), 모름 8/8, 유출 0, p50 744ms (`eval/reports/final-review-2026-11-30.md`) / Gemini: 화면 컨테이너 ✅ (`ee7390a`, 이미지 74MB, 화면 테스트 41개) |
-| 12일차 | ⏳ 다음 | Docker Compose(앱 포함), README, 데모 영상 |
+| 12일차 | 🔄 Claude ✅ / Gemini 진행 중 | Claude: `backend/Dockerfile`, compose 4개 서비스(healthy 순서), 루트 `README.md`, smoke 21/21 (nginx 경유), 테스트 106개 / Gemini: 데모 영상 대본 `docs/demo-script.md` |
 
 브랜치: Claude = `Mal-Mi-Jal/ax`, Gemini = `Mal-Mi-Jal/gemini-part`. 원격 저장소는 없고, push하지 않음.
 
@@ -188,6 +188,14 @@
 - 결과 (holdout 30개): HYBRID + 폐지 제외 재현율@5 100%, 1위 90.9% / 자동 정답 20/22, **사람 17/22 온전히 맞음 + 부분 3**, 모름 8/8, BLOCKED 1 (실제로 틀린 계산을 막음), **유출 0**, p50/p95 744/1266ms
 - 튜닝용(사람 82%)과 비슷한 수준 → 과적합 흔적 없음. 표본이 작아 "더 좋아졌다"고 말하지 않음
 - 새 약점: c027 정답 문서가 2위에 있었는데 1위 문서 숫자로 **자신 있게 틀림** (숫자 검사로 못 잡음). 벡터만 + 폐지 제외가 1위 100%로 하이브리드보다 나았음. **고치지 않고 한계로 기록** (holdout으로 고치면 숫자가 부풀려짐)
+
+### 12일차 (2026-12-01)
+- `backend/Dockerfile` 멀티 스테이지 (temurin 21 JDK → JRE, `app` 사용자, 584MB) + `.dockerignore`
+- `docker-compose.yml`: postgres → redis → **backend**(healthcheck, 켤 때 ingest, `data/docs` 읽기 전용, Ollama는 `host.docker.internal`) → **frontend**(Gemini nginx, `localhost:3000`). 개발은 `docker compose up -d postgres redis`
+- 실제로 `docker compose up -d --build` → 4개 healthy, 컨테이너 안 ingest 그대로 40, `API_BASE_URL=http://localhost:3000 python tools/smoke_api.py` **21/21** (nginx 프록시 경유), 보안 헤더 확인
+- 찾은 문제: Windows `localhost` → IPv6 먼저 → 포트가 127.0.0.1에만 있어 요청마다 2초 지연(Python). `[::1]` 포트도 열어 2ms로. smoke는 nginx가 /actuator/health에 HTML을 주는 경우도 처리
+- 루트 `README.md`: 최종 숫자, 핵심 결정 5개, 구조, 실행 방법(준비물·.env·켜기·데모 계정·끄기), 개발·테스트, 한계 5개, AI 협업 방식
+- 테스트 106개 통과 (README 숫자 확인)
 
 ## 3. Gemini가 한 것
 
