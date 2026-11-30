@@ -21,7 +21,7 @@
 | 8일차 | ✅ | Claude: Redis 사용량 제한(Lua) + 권한 범위 캐시 + 질문 로그 ✅ (테스트 68개, 캐시 유출 변이 시험) / Gemini: 6일차 인증 코드 보안 검토 → HIGH 1·MEDIUM 4·LOW 4·테스트 공백 4 모두 반영 (테스트 81개) |
 | 9일차 | ✅ | Claude: 튜닝 5가지 시도 → **최종 = 기준선 유지** (정답 78%·사람 41/50·모름 95%·유출 0) + ingest/평가가 6일차부터 안 켜지던 버그 고침 (테스트 86개) / Gemini: 로그인 429 화면 + 8일차 ops 코드 검토 |
 | 10일차 | ✅ | **범위: 지표 대시보드만 (사용자 결정, 문서 올리기 제외)** / Claude: api.md v1.7 + role(V5) + admin01 + 지표·최근 질문 API ✅ (테스트 102개, smoke 21/21) / Gemini: 대시보드 탭 ✅ (`efb180c`, 화면 테스트 40개) |
-| 11일차 | 🔄 Claude ✅ / Gemini 진행 중 | Claude: **holdout 최종 측정 1회** — 재현율@5 100%, 정답 사람 17/22 (부분 포함 20/22), 모름 8/8, 유출 0, p50 744ms (`eval/reports/final-review-2026-11-30.md`) / Gemini: 화면 컨테이너(Dockerfile + nginx) |
+| 11일차 | ✅ | Claude: **holdout 최종 측정 1회** — 재현율@5 100%, 정답 사람 17/22 (부분 포함 20/22), 모름 8/8, 유출 0, p50 744ms (`eval/reports/final-review-2026-11-30.md`) / Gemini: 화면 컨테이너 ✅ (`ee7390a`, 이미지 74MB, 화면 테스트 41개) |
 | 12일차 | ⏳ 다음 | Docker Compose(앱 포함), README, 데모 영상 |
 
 브랜치: Claude = `Mal-Mi-Jal/ax`, Gemini = `Mal-Mi-Jal/gemini-part`. 원격 저장소는 없고, push하지 않음.
@@ -306,6 +306,13 @@
 - mock: admin01(ADMIN) + 일반 계정 403, byDept 순서·byDay 0 채움·null 지연 재현. 로그인 힌트에 admin01 (비밀번호는 안 보임)
 - 새 의존성 없음. 테스트 40개 (새로 7개, XSS 문자열이 글자로 나오는지 포함). Claude가 다시 돌림: tsc·build·test 통과, `dangerouslySetInnerHTML` 없음
 - api.md 확인 3건 → 모두 반영 (5장 "다섯 아이디", 7-2 `model`·`reason` null 가능, 7장을 6장 뒤로)
+
+### 11일차 (2026-11-30, 커밋 `ee7390a`)
+- `frontend/Dockerfile` (node:22-alpine 빌드 → nginx:1.27-alpine, 74MB), `.dockerignore`, `nginx.conf`
+- nginx: SPA 폴백, `/api/` → `http://backend:8080` 프록시 (Docker DNS 127.0.0.11 + 변수 proxy_pass라 백엔드가 늦게 떠도 nginx가 켜짐), 읽기 타임아웃 120s, 보안 헤더 3종 (CSP `default-src 'self'`, `frame-ancestors 'none'`), `/assets/` 1년 캐시·`index.html` no-cache
+- 같은 출처 규칙: `VITE_API_BASE_URL=/` → `/api/...` 상대 경로 (개발 기본값 `http://localhost:8080`은 그대로). 테스트 41개
+- Claude 확인: 다시 돌려 41개 통과·tsc 통과, CSP `style-src 'self'`에 걸릴 인라인 `style` 없음, 외부 글꼴·스크립트 없음
+- 12일차에 compose에 넣을 것: 서비스 이름 `backend`(8080), `frontend` build ./frontend, `127.0.0.1:3000:80`, depends_on backend (healthy)
 
 ## 4. 결정 기록
 
