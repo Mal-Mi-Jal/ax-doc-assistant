@@ -15,9 +15,9 @@ npm run dev
 
 - 브라우저에서 `http://localhost:5173`을 엽니다.
 - 화면 우측 상단 배지가 **`Mock API`**로 표시됩니다.
-- 데모 사번(`hr01`, `dev01`, `sales01`, `fin01`) 중 하나와 비어 있지 않은 아무 비밀번호를 입력하면 로그인됩니다.
+- 데모 사번(`hr01`, `dev01`, `sales01`, `fin01`, `admin01`) 중 하나와 비어 있지 않은 아무 비밀번호를 입력하면 로그인됩니다.
 
-## 실제 서버로 실행하기
+## 실제 서버로 실행하기 (로컬 개발 서버)
 
 백엔드(Spring Boot, 기본 `http://localhost:8080`)에 연결해 실행하려면 환경 변수 파일만 추가하면 됩니다.
 
@@ -31,15 +31,34 @@ npm run dev
    VITE_USE_MOCK=false
    VITE_API_BASE_URL=http://localhost:8080
    ```
+   - `VITE_API_BASE_URL`을 비워 두면 개발 기본값 `http://localhost:8080`이 사용됩니다.
+   - `VITE_API_BASE_URL=/`로 설정하면 동일 출처 상대 경로(`/api/...`)로 호출합니다(Docker Nginx 프록시용).
 3. 백엔드 서버가 `http://localhost:8080`에서 실행 중인지 확인한 뒤, 개발 서버를 켭니다.
    ```powershell
    npm run dev
    ```
 4. 브라우저에서 `http://localhost:5173`을 열었을 때 확인할 내용:
    - 로그인 화면과 채팅 헤더의 모드 배지가 `Mock API` 대신 **`실제 서버`**로 바뀝니다.
-   - 데모 계정 안내 문구("Mock 모드에서는 아무 비밀번호나…")가 사라지며, 로컬 백엔드에 등록된 데모 사번(`hr01`, `dev01`, `sales01`, `fin01`)과 로컬에서 직접 설정한 비밀번호로 로그인합니다.
-   - 로그인 후 질문하면 실제 `POST /api/ask` 검색·답변·출처 검사 결과가 표시되고, 출처 칩을 누르면 `GET /api/docs/{docId}`로 원문이 열립니다.
-   - 백엔드가 꺼진 상태에서 새로고침하면 토큰을 지우지 않고 `"서버에 연결할 수 없어요."` 화면과 `"다시 시도"` 버튼이 표시됩니다.
+   - 로컬 백엔드에 등록된 데모 사번(`hr01`, `dev01`, `sales01`, `fin01`, `admin01`)과 로컬에서 직접 설정한 비밀번호로 로그인합니다.
+   - `admin01`로 로그인하면 헤더에 **`대시보드`** 탭이 표시됩니다.
+
+## Docker 컨테이너로 빌드 및 실행하기
+
+멀티 스테이지 `Dockerfile`(`node:22-alpine` 빌드 → `nginx:1.27-alpine` 서빙)은 기본적으로 `VITE_USE_MOCK=false`, `VITE_API_BASE_URL=/`로 빌드되어 `/api/` 요청을 `http://backend:8080`으로 리버스 프록시합니다.
+
+저장소 루트 폴더에서 실행합니다.
+
+```powershell
+# 1. 이미지 빌드
+docker build -t moa-frontend ./frontend
+
+# 2. 단독 실행 확인 (포트 3000 -> 컨테이너 80)
+docker run --rm -p 127.0.0.1:3000:80 moa-frontend
+```
+
+- `http://localhost:3000`에서 로그인 화면이 열리고, `/some/path` 같은 딥 링크도 `index.html`로 정상 폴백됩니다.
+- 백엔드 컨테이너(`backend:8080`) 없이 단독 실행한 상태에서는 `/api/...` 호출이 `502 Bad Gateway`를 반환하는 것이 정상입니다.
+- 확인이 끝나면 `Ctrl + C`로 컨테이너를 종료합니다.
 
 > 비밀번호나 API 키 같은 비밀 값은 `.env.example`, `README.md` 또는 git에 절대 적지 마세요.
 

@@ -11,8 +11,26 @@ import {
   type User,
 } from './types'
 
-export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8080'
+export const DEFAULT_DEV_API_BASE_URL = 'http://localhost:8080'
+
+/**
+ * VITE_API_BASE_URL 해석 규칙:
+ * - 미설정/빈 문자열: 개발 서버 기본값 'http://localhost:8080' (npm run dev 유지)
+ * - '/' : 동일 출처 상대 경로 '' -> fetch('/api/...') (Docker Nginx 프록시용)
+ * - 그 외 URL: 끝 슬래시 제거 후 사용
+ */
+export function resolveApiBaseUrl(raw: string | undefined): string {
+  const trimmed = raw?.trim()
+  if (!trimmed) {
+    return DEFAULT_DEV_API_BASE_URL
+  }
+  if (trimmed === '/') {
+    return ''
+  }
+  return trimmed.replace(/\/+$/, '')
+}
+
+export const API_BASE_URL = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL)
 
 // docs/api.md 0장: VITE_USE_MOCK=true가 기본값, 'false'일 때만 실제 서버 호출
 export const IS_MOCK_MODE = import.meta.env.VITE_USE_MOCK !== 'false'
