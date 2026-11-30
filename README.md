@@ -5,6 +5,10 @@ Java 21 + Spring Boot 4 + Spring AI, PostgreSQL(pgvector), Redis, React + TypeSc
 
 > 회사 "모아상회"와 문서 40개, 직원은 모두 **가상**입니다. 실제 회사나 개인 정보는 쓰지 않았습니다.
 
+![시연: 같은 질문에 부서마다 다른 근거, 남의 부서 문서와 문서에 없는 질문은 '찾지 못함', 캐시, 관리자 대시보드](docs/media/demo.gif)
+
+시연 영상 (1분 50초, 소리 없음, 자막): [`docs/media/demo.mp4`](docs/media/demo.mp4). `docker compose`로 켠 실제 서버와 로컬 모델로, 대본(`docs/demo-script.md`)의 장면을 헤드리스 Chrome으로 자동 조작해 녹화했습니다. 확인용 평가셋 질문은 쓰지 않았습니다.
+
 ## 결과 (확인용 평가셋, 한 번만 측정)
 
 평가셋은 코드보다 먼저 만들었습니다(질문 100개). **튜닝용 70개**로만 고치고, **확인용 30개(holdout)**는 마지막에 한 번만 돌렸습니다.
