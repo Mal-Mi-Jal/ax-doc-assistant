@@ -120,3 +120,7 @@ npm test                              # 41개
 | [`data/docs/`](data/docs/) | 가상 회사 문서 40개 (문서마다 위에 권한 메타데이터) |
 
 **만든 방식**: 사람 한 명이 설계와 결정을 맡고, Claude Code(조정·백엔드·평가)와 Gemini CLI(화면·교차 검토)에 역할과 파일 소유를 나눠 함께 만들었습니다 ([`docs/orca-run.md`](docs/orca-run.md)). 서로의 코드를 검토해서 찾은 보안·동시성 문제는 `docs/status.md`에 기록하고 모두 반영했습니다.
+
+## 라이선스
+
+MIT ([`LICENSE`](LICENSE)). 문서·직원·회사는 모두 가상입니다.
