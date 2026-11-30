@@ -87,7 +87,7 @@ ollama stop qwen2.5:7b
 docker compose up -d postgres redis   # DB와 Redis만
 cd backend
 ./gradlew bootRun                     # http://localhost:8080
-./gradlew test                        # 106개. Testcontainers가 진짜 Postgres·Redis를 띄움 (Docker 필요, Ollama 불필요)
+./gradlew test                        # 107개. Testcontainers가 진짜 Postgres·Redis를 띄움 (Docker 필요, Ollama 불필요)
 ./gradlew ingest                      # 문서만 다시 넣기
 ./gradlew evalSearch evalAnswer       # 튜닝용 평가 → eval/reports/
 cd ../frontend

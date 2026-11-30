@@ -254,6 +254,17 @@ class ApiTests {
         assertThat(evil.getHeaders().getFirst("Access-Control-Allow-Origin")).isNull();
     }
 
+    @Test
+    void loginFromComposeScreenOriginIsNotRejected() {
+        // compose로 켠 화면(nginx, localhost:3000)에서 브라우저가 보내는 로그인. 브라우저는 같은 출처여도 POST에 Origin을 붙인다.
+        // 허용 목록에 3000이 없을 때 "Invalid CORS request" 403이 났음 (공개 전 녹화에서 발견, smoke는 Origin 없이 보내서 못 잡음)
+        int status = http.post().uri("/api/auth/login").header("Origin", "http://localhost:3000")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(Map.of("employeeId", "dev01", "password", "test-demo-password"))
+                .exchange((req, res) -> res.getStatusCode().value());
+        assertThat(status).isEqualTo(200);
+    }
+
     // ---- 도우미 ----
 
     private ResponseEntity<Map> login(String id, String pw) {

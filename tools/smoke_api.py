@@ -15,6 +15,8 @@ import urllib.request
 
 sys.stdout.reconfigure(encoding="utf-8")
 BASE = os.environ.get("API_BASE_URL", "http://localhost:8080")
+# nginx(3000)로 확인할 때는 브라우저가 붙이는 Origin도 같이 보냄. 직접 백엔드(8080)면 브라우저 경로가 아니라 안 붙임
+BROWSER_ORIGIN = os.environ.get("BROWSER_ORIGIN", BASE.rstrip("/") if BASE.rstrip("/").endswith(":3000") else "")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -31,6 +33,8 @@ def demo_password():
 
 def call(method, path, body=None, token=None):
     headers = {"Content-Type": "application/json"}
+    if BROWSER_ORIGIN:
+        headers["Origin"] = BROWSER_ORIGIN  # 브라우저처럼 (같은 출처여도 POST에 Origin을 붙임 → CORS 허용 목록까지 확인)
     if token:
         headers["Authorization"] = "Bearer " + token
     req = urllib.request.Request(BASE + path, method=method, headers=headers,

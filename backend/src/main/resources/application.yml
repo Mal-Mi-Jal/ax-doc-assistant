@@ -53,7 +53,7 @@ management:
 
 app:
   cors:
-    allowed-origins: http://localhost:5173   # Vite 개발 서버 (docs/api.md 0장)
+    allowed-origins: http://localhost:5173,http://localhost:3000   # Vite 개발 서버 (docs/api.md 0장) + compose의 nginx 화면 (브라우저는 같은 출처여도 POST에 Origin을 붙임 → 빠지면 로그인 403)
   jwt:
     secret: ${JWT_SECRET:}      # 32바이트 이상. 비어 있으면 켤 때마다 무작위 (재시작하면 로그인 다시). 커밋 금지
     issuer: moa-assistant
