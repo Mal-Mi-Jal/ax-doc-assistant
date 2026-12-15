@@ -1,21 +1,44 @@
+/* 글꼴은 앱 안에 포함 (nginx CSP가 font-src 'self'라 외부 CDN을 막음) */
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
+@import '@fontsource/nanum-myeongjo/korean-400.css';
+@import '@fontsource/nanum-myeongjo/korean-700.css';
+@import '@fontsource/nanum-myeongjo/latin-400.css';
+@import '@fontsource/nanum-myeongjo/latin-700.css';
+
+/*
+ * 디자인 토큰 — 주제: 사내 규정집
+ * 서류 바탕 위에 먹으로 쓰고, 출처(조항)만 남색 잉크로 표시한다.
+ * 그림자·그라데이션·둥근 카드 없이 괘선으로 나눈다.
+ */
 :root {
   color-scheme: light;
-  font-family:
-    'Pretendard Variable',
-    'Pretendard',
-    'Apple SD Gothic Neo',
-    'Malgun Gothic',
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
-  line-height: 1.55;
+
+  --paper: #f2f3f1;      /* 서류 바탕 */
+  --sheet: #fafaf8;      /* 원문·입력창처럼 '종이 한 장' 위 */
+  --ink: #1d2422;        /* 먹: 본문 */
+  --graphite: #5f6864;   /* 연필: 보조 글자 */
+  --rule: #d5d9d5;       /* 괘선 */
+  --rule-strong: #b9bfba;
+  --pen: #24408f;        /* 남색 잉크: 출처·조항, 유일한 강조색 */
+  --pen-wash: #e4e8f2;   /* 인용된 절 바탕 */
+  --brick: #93451f;      /* 근거 확인 실패·오류 (경고는 빨강 대신 벽돌색) */
+  --brick-wash: #f5e9e2;
+
+  --sans: 'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --serif: 'Nanum Myeongjo', 'Noto Serif KR', 'Batang', serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.6;
   font-weight: 400;
-  color: #182230;
-  background-color: #f4f6f9;
+  color: var(--ink);
+  background-color: var(--paper);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 * {
@@ -35,8 +58,29 @@ button,
 input,
 textarea {
   font: inherit;
+  color: inherit;
 }
 
 code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--mono);
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

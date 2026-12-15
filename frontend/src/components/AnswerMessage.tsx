@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { AskResponse, Citation } from '../api/types'
-import { formatAnswerMeta, STATUS_DISPLAY } from '../utils/chatFormat'
+import { formatAnswerMeta, splitSection, STATUS_DISPLAY } from '../utils/chatFormat'
 import { SafeMarkdown } from './SafeMarkdown'
 
 interface AnswerMessageProps {
@@ -8,6 +8,24 @@ interface AnswerMessageProps {
   response: AskResponse
   tokenRefreshed?: boolean
   onOpenDocument: (docId: string, section: string) => void
+}
+
+// 근거 조항 한 줄: [번호] 조항 번호(크게) / 문서 제목 + 조항 제목 / 원문 보기
+function CitationBody({ citation }: { citation: Citation }) {
+  const { mark, name } = splitSection(citation.section)
+  return (
+    <>
+      <span className="citation-chip-num">{citation.n}</span>
+      <span className="citation-chip-mark">{mark ?? ''}</span>
+      <span className="citation-chip-body">
+        <span className="citation-chip-title">{citation.title}</span>
+        {name && <span className="citation-chip-section">{name}</span>}
+      </span>
+      <span className="citation-chip-open" aria-hidden="true">
+        원문 보기
+      </span>
+    </>
+  )
 }
 
 export function AnswerMessage({
@@ -55,7 +73,7 @@ export function AnswerMessage({
       {response.citations.length > 0 && (
         <div className="citations-section">
           <div className="citations-heading">
-            {isBlocked ? '직접 확인할 문서' : '참고 출처 (클릭하여 원문 보기)'}
+            {isBlocked ? '직접 확인할 문서' : '근거 조항'}
           </div>
           <div className="citations-list">
             {response.citations.map((citation) => {
@@ -74,15 +92,7 @@ export function AnswerMessage({
                       handleOpenCitation(citation)
                     }}
                   >
-                    <span className="citation-chip-num">{citation.n}</span>
-                    <span className="citation-chip-title">{citation.title}</span>
-                    <span className="citation-chip-sep" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="citation-chip-section">{citation.section}</span>
-                    <span className="citation-link-arrow" aria-hidden="true">
-                      ↗
-                    </span>
+                    <CitationBody citation={citation} />
                   </a>
                 )
               }
@@ -96,12 +106,7 @@ export function AnswerMessage({
                   aria-label={`출처 ${citation.n} 원문 보기: ${citation.title} ${citation.section}`}
                   onClick={() => handleOpenCitation(citation)}
                 >
-                  <span className="citation-chip-num">{citation.n}</span>
-                  <span className="citation-chip-title">{citation.title}</span>
-                  <span className="citation-chip-sep" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="citation-chip-section">{citation.section}</span>
+                  <CitationBody citation={citation} />
                 </button>
               )
             })}

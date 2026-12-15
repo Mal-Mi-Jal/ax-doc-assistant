@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatAnswerMeta,
+  splitSection,
   formatLatencySeconds,
   formatLoginRateLimitMessage,
   formatRateLimitMessage,
@@ -16,7 +17,7 @@ describe('chatFormat — 상태 라벨 및 메타 문구', () => {
   it('ANSWERED / NOT_FOUND / BLOCKED 각각 한국어 라벨과 비색상 아이콘을 가진다', () => {
     expect(STATUS_DISPLAY.ANSWERED.label).toBe('문서에서 찾은 답')
     expect(STATUS_DISPLAY.NOT_FOUND.label).toBe('찾지 못함')
-    expect(STATUS_DISPLAY.BLOCKED.label).toBe('근거 확인 실패 — 직접 확인해 주세요')
+    expect(STATUS_DISPLAY.BLOCKED.label).toBe('근거 확인 실패, 원문을 직접 확인해 주세요')
 
     expect(STATUS_DISPLAY.ANSWERED.icon).toBeTruthy()
     expect(STATUS_DISPLAY.NOT_FOUND.icon).toBeTruthy()
@@ -35,16 +36,16 @@ describe('chatFormat — 상태 라벨 및 메타 문구', () => {
     expect(formatLatencySeconds(40)).toBe('0.04초')
 
     expect(formatAnswerMeta({ latencyMs: 500, cached: false, model: 'local' })).toBe(
-      '로컬 모델 · 0.5초',
+      '로컬 모델, 0.5초',
     )
     expect(formatAnswerMeta({ latencyMs: 40, cached: false, model: null })).toBe(
-      '문서 검색만 · 0.04초 (AI를 부르지 않음)',
+      '문서 검색만, 0.04초 (AI를 부르지 않음)',
     )
     expect(formatAnswerMeta({ latencyMs: 120, cached: true, model: 'local' })).toBe(
-      '로컬 모델 · 0.1초 · 캐시',
+      '로컬 모델, 0.1초, 캐시',
     )
     expect(formatAnswerMeta({ latencyMs: 830, cached: false, model: 'haiku' })).toBe(
-      'Claude Haiku · 0.8초',
+      'Claude Haiku, 0.8초',
     )
   })
 })
@@ -117,5 +118,15 @@ describe('chatFormat — 429 카운트다운 및 부서별 예시 질문', () =>
         expect(item.text.trim().length).toBeLessThanOrEqual(MAX_QUESTION_LENGTH)
       }
     }
+  })
+})
+
+describe('splitSection', () => {
+  it('조항 번호와 제목을 나눈다', () => {
+    expect(splitSection('제3조 (신청 시기)')).toEqual({ mark: '제3조', name: '신청 시기' })
+    expect(splitSection('제12조의2 (특례)')).toEqual({ mark: '제12조의2', name: '특례' })
+    expect(splitSection('1. 식대')).toEqual({ mark: null, name: '1. 식대' })
+    expect(splitSection('개요')).toEqual({ mark: null, name: '개요' })
+    expect(splitSection('제4조')).toEqual({ mark: '제4조', name: '' })
   })
 })

@@ -52,7 +52,7 @@ function ByDayBarChart({ byDay }: { byDay: DayMetric[] }) {
           y1={padTop + chartHeight}
           x2={svgWidth - padRight}
           y2={padTop + chartHeight}
-          stroke="#cbd5e1"
+          stroke="#b9bfba"
           strokeWidth="1"
         />
 
@@ -82,7 +82,7 @@ function ByDayBarChart({ byDay }: { byDay: DayMetric[] }) {
                   width={barWidth}
                   height={2}
                   rx={1}
-                  fill="#e2e8f0"
+                  fill="#d5d9d5"
                 />
               ) : (
                 <>
@@ -92,7 +92,7 @@ function ByDayBarChart({ byDay }: { byDay: DayMetric[] }) {
                       y={yAnswered}
                       width={barWidth}
                       height={answeredH}
-                      fill="#16a34a"
+                      fill="#24408f"
                     />
                   )}
                   {notFoundH > 0 && (
@@ -101,7 +101,7 @@ function ByDayBarChart({ byDay }: { byDay: DayMetric[] }) {
                       y={yNotFound}
                       width={barWidth}
                       height={notFoundH}
-                      fill="#94a3b8"
+                      fill="#aeb5b1"
                     />
                   )}
                   {blockedH > 0 && (
@@ -110,7 +110,7 @@ function ByDayBarChart({ byDay }: { byDay: DayMetric[] }) {
                       y={yBlocked}
                       width={barWidth}
                       height={blockedH}
-                      fill="#d97706"
+                      fill="#93451f"
                     />
                   )}
                 </>

@@ -77,7 +77,7 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
             M
           </span>
           <div>
-            <p className="brand-kicker">모아상회 사내 지식 검색</p>
+            <p className="brand-kicker">모아상회</p>
             <h1 id="login-title" className="login-title">
               사내 문서 AI 어시스턴트
             </h1>
@@ -85,7 +85,8 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
         </div>
 
         <p className="login-subtitle">
-          로그인한 계정의 부서 권한으로 열람 가능한 문서만 검색하고 출처를 함께 안내합니다.
+          내 부서가 열람할 수 있는 규정과 매뉴얼에서만 답을 찾고, 근거 조항을 함께 보여 드려요.
+          문서에 없는 내용은 모른다고 답해요.
         </p>
 
         {noticeMessage && (
@@ -152,39 +153,57 @@ export function LoginPage({ onLoginSuccess, noticeMessage }: LoginPageProps) {
           </button>
         </form>
 
-        <section className="demo-panel" aria-label="데모 사번 안내">
+        <section className="demo-panel" aria-labelledby="demo-panel-title">
           <div className="demo-panel-header">
-            <span className="demo-panel-title">데모 사번 (부서별 권한 확인)</span>
+            <span id="demo-panel-title" className="demo-panel-title">
+              부서마다 볼 수 있는 문서가 달라요
+            </span>
             <span className={`mode-badge ${IS_MOCK_MODE ? 'mode-mock' : 'mode-live'}`}>
               {IS_MOCK_MODE ? 'Mock API' : '실제 서버'}
             </span>
           </div>
-          <div className="demo-grid">
-            {DEMO_ACCOUNT_LIST.map((account) => (
-              <button
-                key={account.employeeId}
-                type="button"
-                className={`demo-chip ${employeeId === account.employeeId ? 'demo-chip-active' : ''}`}
-                aria-label={`데모 사번 ${account.employeeId} (${account.deptName}) 선택`}
-                onClick={() => handleSelectDemo(account.employeeId)}
-                disabled={submitting}
-              >
-                <span className="demo-chip-id">
-                  {account.employeeId}
-                  {account.role === 'ADMIN' && (
-                    <span className="role-admin-badge">ADMIN</span>
-                  )}
-                </span>
-                <span className="demo-chip-meta">
-                  {account.name} · {account.deptName}
-                </span>
-              </button>
-            ))}
-          </div>
+          <table className="demo-table">
+            <caption className="sr">데모 사번 목록. 사번을 누르면 입력칸에 채워집니다.</caption>
+            <thead>
+              <tr>
+                <th scope="col">데모 사번</th>
+                <th scope="col">이름</th>
+                <th scope="col">부서</th>
+              </tr>
+            </thead>
+            <tbody>
+              {DEMO_ACCOUNT_LIST.map((account) => (
+                <tr key={account.employeeId}>
+                  <td>
+                    <button
+                      type="button"
+                      className={`demo-chip ${employeeId === account.employeeId ? 'demo-chip-active' : ''}`}
+                      aria-label={`데모 사번 ${account.employeeId} (${account.deptName}) 선택`}
+                      onClick={() => handleSelectDemo(account.employeeId)}
+                      disabled={submitting}
+                    >
+                      {account.employeeId}
+                    </button>
+                  </td>
+                  <td>
+                    <span>{account.name}</span>
+                  </td>
+                  <td>
+                    <span>
+                      {account.deptName}
+                      {account.role === 'ADMIN' && (
+                        <span className="role-admin-badge">관리자</span>
+                      )}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
           <p className="demo-hint">
             {IS_MOCK_MODE
-              ? 'Mock 모드: 사번을 선택한 뒤 비어 있지 않은 비밀번호를 입력해 주세요.'
-              : '실제 서버 모드: 로컬 환경에서 설정한 데모 비밀번호를 직접 입력해 주세요.'}
+              ? 'Mock 모드: 사번을 고른 뒤 아무 비밀번호나 입력해 주세요.'
+              : '실제 서버 모드: 로컬 환경에서 설정한 데모 비밀번호를 입력해 주세요.'}
           </p>
         </section>
       </main>

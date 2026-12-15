@@ -27,7 +27,9 @@ export function AppHeader({
         <div className="chat-header-titles">
           <h1 className="chat-title">모아상회 사내 문서 AI 어시스턴트</h1>
           <p className="chat-subtitle">
-            전사 공개 문서 + {user.deptName}({user.dept}) 문서 범위만 검색합니다
+            <span>열람 범위</span>
+            <span className="scope-item">전사 공개</span>
+            <span className="scope-item">{user.deptName}</span>
           </p>
         </div>
       </div>
@@ -64,10 +66,10 @@ export function AppHeader({
         <div className="user-badge" aria-label="로그인 사용자 정보">
           <span className="user-name">
             {user.name}
-            {isAdmin && <span className="role-admin-badge">ADMIN</span>}
+            {isAdmin && <span className="role-admin-badge">관리자</span>}
           </span>
           <span className="user-dept">
-            {user.deptName} · {user.dept}
+            {user.deptName} ({user.dept})
           </span>
         </div>
         <button

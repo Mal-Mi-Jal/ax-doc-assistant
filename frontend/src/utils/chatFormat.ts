@@ -22,7 +22,7 @@ export const STATUS_DISPLAY: Record<AskStatus, StatusDisplay> = {
   },
   BLOCKED: {
     icon: '!',
-    label: '근거 확인 실패 — 직접 확인해 주세요',
+    label: '근거 확인 실패, 원문을 직접 확인해 주세요',
     className: 'status-blocked',
   },
 }
@@ -40,13 +40,31 @@ export function formatAnswerMeta(meta: AskMeta): string {
   const latency = formatLatencySeconds(meta.latencyMs)
   let base: string
   if (meta.model === null) {
-    base = `문서 검색만 · ${latency} (AI를 부르지 않음)`
+    base = `문서 검색만, ${latency} (AI를 부르지 않음)`
   } else if (meta.model === 'haiku') {
-    base = `Claude Haiku · ${latency}`
+    base = `Claude Haiku, ${latency}`
   } else {
-    base = `로컬 모델 · ${latency}`
+    base = `로컬 모델, ${latency}`
   }
-  return meta.cached ? `${base} · 캐시` : base
+  return meta.cached ? `${base}, 캐시` : base
+}
+
+export interface SectionParts {
+  /** 조항 번호 ("제3조") — 조항 형식이 아니면 null */
+  mark: string | null
+  /** 조항 제목 ("신청 시기"). 조항 형식이 아니면 절 이름 전체 ("3. 경조금") */
+  name: string
+}
+
+// "제3조 (신청 시기)" → { mark: "제3조", name: "신청 시기" }. 그 밖의 절("3. 경조금", "개요")은 이름 그대로
+export function splitSection(section: string): SectionParts {
+  const trimmed = section.trim()
+  const article = /^(제\s*\d+\s*조(?:의\s*\d+)?)\s*(?:\((.*)\))?\s*(.*)$/.exec(trimmed)
+  if (article) {
+    const name = (article[2] ?? article[3] ?? '').trim()
+    return { mark: article[1].replace(/\s+/g, ''), name }
+  }
+  return { mark: null, name: trimmed }
 }
 
 export interface QuestionInputState {

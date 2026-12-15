@@ -72,7 +72,7 @@ describe('AppHeader — 역할별 대시보드 탭 표시', () => {
     )
     expect(adminHtml).toContain('role="tablist"')
     expect(adminHtml).toContain('대시보드')
-    expect(adminHtml).toContain('ADMIN')
+    expect(adminHtml).toContain('관리자')
   })
 })
 
