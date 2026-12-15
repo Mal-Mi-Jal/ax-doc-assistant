@@ -133,7 +133,7 @@ cd backend
 ./gradlew evalSearch evalAnswer       # 튜닝용 평가 → eval/reports/
 cd ../frontend
 npm install && npm run dev            # http://localhost:5173 (VITE_USE_MOCK=true면 서버 없이 가짜 응답)
-npm test                              # 41개
+npm test                              # 42개
 ```
 
 | 중요한 테스트 | 확인하는 것 |
