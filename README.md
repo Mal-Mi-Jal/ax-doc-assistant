@@ -19,7 +19,7 @@
   답변 모델은 로컬 Ollama라 문서가 밖으로 나가지 않고, 호출 비용은 0원입니다.
 </p>
 
-<h3 align="center"><a href="#시연-영상"><ins>시연 영상 보기 (1분 50초)</ins></a></h3>
+<h3 align="center"><a href="#시연-영상"><ins>시연 영상 보기 (1분 24초)</ins></a></h3>
 
 <p align="center">
   <img src="docs/media/demo.gif" alt="시연: 같은 질문에 부서마다 다른 근거, 남의 부서 문서와 문서에 없는 질문은 '찾지 못함', 캐시, 관리자 대시보드" width="860" />
@@ -41,9 +41,9 @@
 
 ## 시연 영상
 
-https://github.com/user-attachments/assets/99941868-0ba5-4bdf-bb8f-7183b19a673c
+https://github.com/user-attachments/assets/8e4f8e5c-5440-4446-b843-c82604d90fff
 
-<sub>1분 50초 · 소리 없음, 자막 · docker compose로 켠 실제 서버 + 로컬 모델 · 장면: 원문 출처 확인 → 같은 질문에 영업팀 12만 원 / 개발팀 8만 원 → 남의 부서 문서·인젝션·문서에 없는 질문은 "찾지 못함" → 캐시 → 관리자 대시보드</sub>
+<sub>1분 24초 · 소리 없음, 자막 · docker compose로 켠 실제 서버 + 로컬 모델 · 답을 기다리는 구간만 4배속(답 아래 지연은 실제 값) · 장면: 근거 조항에서 원문 확인 → 같은 질문에 영업팀 12만 원 / 개발팀 8만 원 → 남의 부서 문서·인젝션·문서에 없는 질문은 "찾지 못함" → 캐시 → 관리자 대시보드</sub>
 
 ## 결과
 
