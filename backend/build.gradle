@@ -57,6 +57,10 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// CI에서 오래 걸리는 유출 시험(LeakTests)을 다른 작업으로 떼어 동시에 돌릴 때만 씀. 옵션 없이 부르면 전부 돈다
+	if (project.hasProperty('skipLeakTests')) {
+		filter { excludeTestsMatching '*LeakTests' }
+	}
 }
 
 // 문서 넣기: ./gradlew ingest  (웹 서버 없이 켜서 data/docs를 DB에 넣고 끝남. Docker·Ollama가 켜져 있어야 함)

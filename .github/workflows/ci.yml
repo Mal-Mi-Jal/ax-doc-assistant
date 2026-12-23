@@ -1,0 +1,85 @@
+# 푸시와 PR마다 도는 자동 검사. 비밀 값도 Ollama도 필요 없음
+# (테스트의 임베딩·LLM은 가짜, Postgres·Redis는 Testcontainers가 러너의 Docker로 진짜를 띄움)
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read          # 저장소를 읽기만 함
+
+concurrency:              # 같은 브랜치에 새로 푸시하면 앞의 검사는 멈춤
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false    # 한쪽이 실패해도 다른 쪽 결과는 끝까지 봄
+      matrix:
+        include:          # 유출 시험이 백엔드 테스트 시간의 절반 이상이라 따로 떼어 동시에 돌림
+          - name: 백엔드 테스트
+            id: main
+            args: -PskipLeakTests
+          - name: 권한 유출 시험
+            id: leak
+            args: --tests "*LeakTests"
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      # gradlew는 Windows에서 커밋해 실행 권한이 없음 → sh로 실행
+      - run: sh ./gradlew test --no-daemon ${{ matrix.args }}
+      - name: 실패했을 때 테스트 보고서 남기기
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-test-report-${{ matrix.id }}
+          path: backend/build/reports/tests/test
+          retention-days: 7
+
+  frontend:
+    name: 화면 린트 · 테스트 · 빌드
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build   # tsc 타입 검사 포함
+
+  data:
+    name: 문서 · 평가셋 검사
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tools/check_data.py   # 표준 라이브러리만 씀. holdout.csv는 읽지 않음
+
+  images:
+    name: Docker 이미지 빌드
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose build backend frontend

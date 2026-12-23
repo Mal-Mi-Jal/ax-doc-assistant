@@ -26,7 +26,7 @@
 4. **평가셋을 코드보다 먼저.** 튜닝용과 확인용을 나누고, 확인용은 마지막에 한 번만 돌린다.
 5. **가상 데이터만.** 실제 회사 문서·개인정보·실존 회사 이름을 쓰지 않는다 (가상 회사 "모아상회"는 가칭).
 6. 유료 LLM 호출은 사용자 허락 후, 호출 수 상한을 코드에 둔다. 키는 환경 변수로만, 커밋·출력 금지.
-7. 저장소: 로컬 git, 커밋 작성자는 noreply `207973782+Mal-Mi-Jal@users.noreply.github.com`. GitHub에 올리기·공개는 사용자에게 먼저 묻는다.
+7. 저장소: 로컬 git, 커밋 작성자는 noreply `207973782+Mal-Mi-Jal@users.noreply.github.com`. 개인 저장소라 확인이 끝난 변경은 `main`에 바로 커밋·푸시해도 된다 (사용자 결정 2026-12-23). 강제 푸시·기록 고치기·공개 배포는 먼저 묻는다.
 
 ## 2-1. 새 기술은 쓸 때마다 짧게 설명하기 (사용자 요청, 2026-11-20)
 
@@ -84,3 +84,4 @@ docker-compose.yml    Postgres(pgvector) + Redis (+ 앱)
 | 2026-11-30 | 공개 (사용자 OK): github.com/Mal-Mi-Jal/ax-doc-assistant, MIT, 기록 그대로. 공개 전 검토로 README 유출 0의 범위·보고서 이유 문장 바로잡음. **녹화 중 버그 발견**: compose 화면(localhost:3000)에서 브라우저 로그인이 CORS 403 (허용 목록이 5173뿐, smoke는 Origin 없이 보내 못 잡음) → 3000 추가 + 회귀 테스트(되돌리면 403으로 실패 확인) + smoke가 nginx 경유일 때 Origin 붙임, 테스트 107개, smoke 21/21. 데모 영상 `docs/media/demo.mp4`(1분 50초, 자막, 헤드리스 Chrome 자동 조작) + README GIF | 목소리 내레이션 없음 | 이력서·노션·사이트 반영 |
 | 2026-12-01 | 12일차 (Claude): 백엔드 Dockerfile + compose 4개 서비스(`docker compose up -d --build` → localhost:3000), smoke 21/21 nginx 경유, Windows localhost IPv6 지연 수정, 루트 README, 테스트 106개 | 데모 영상 녹화는 사용자 (Gemini 대본 진행 중) | Gemini 대본 확인·합치기 → 녹화 → 13~14일차: 이력서·노션·사이트 반영, GitHub 올리기는 사용자에게 먼저 묻기 |
 | 2026-12-15 | 화면 다시 디자인 (frontend-design 스킬): 사내 규정집 주제 — 서류 바탕·먹·괘선, 강조색은 출처(남색)에만, 근거 조항을 '제N조' 큰 명조로, 헤더에 열람 범위 칩, 원문 창은 나눔명조. 그림자·그라데이션·둥근 카드·가운뎃점 제거, 데모 사번 카드 → 표, 대시보드 지표는 괘선 사이 숫자. 글꼴은 npm(pretendard, @fontsource/nanum-myeongjo)으로 앱에 포함 (nginx CSP `font-src 'self'`). 화면 테스트 42개, mock 모드로 데스크톱·모바일 확인 | (같은 날) compose로 확인: smoke 21/21, CSP 아래 글꼴 둘 다 로드·콘솔 오류 없음. 데모 다시 녹화 → `docs/media/demo.mp4`(1분 24초, 답 기다리는 구간 4배속, 답 아래 지연은 실제 값) + `demo.gif`. ⑤ 문서에 없는 질문은 점수가 기준 미만인 '회사 건물 주차는 몇 대까지 가능해요?'로 바꿈(전 질문은 점수가 넘어 LLM이 [모름]이라 자막과 안 맞았음). 녹화 자막은 CSP 때문에 CSSOM으로만 그림 | README 상단 '시연 영상'은 GitHub 첨부 URL이라 옛 영상 그대로 (새 mp4를 사용자가 GitHub에 올려야 URL이 생김). 노션 스크린샷 옛 화면 | 새 영상 첨부 URL 받으면 README 교체 → 푸시는 사용자 OK 후 |
+| 2026-12-23 | GitHub Actions CI 추가 (`.github/workflows/ci.yml`, 작업 5개: 백엔드 99개 / 권한 유출 시험 8개 / 화면 / 문서·평가셋 / 이미지). `LeakTests`가 131초라 `-PskipLeakTests`로 떼어 동시에 돌림. README 배지, `docs/learn-notes.md` 설명. 배포 조사: 컨테이너 4개 합계 약 590MB(문서 없이 막 켠 상태, Ollama 제외) | 리눅스 러너에서는 푸시해야 확인됨. 공개 배포는 조사만 함(결정 전): AWS 새 계정 크레딧 최대 200달러·6개월, bge-m3를 어디서 돌릴지가 핵심, 답변은 Haiku(코드에 아직 안 붙음), 모델을 바꾸면 기준값 0.53과 평가를 다시 재야 함 | 푸시(사용자 OK 후) → 초록불 확인 → 공개 배포 여부 결정 |

@@ -178,6 +178,21 @@
 - **켜지는 순서**: `depends_on` + `condition: service_healthy` → DB가 healthy일 때 백엔드, 백엔드가 healthy일 때 화면. healthcheck는 `curl -fs http://localhost:8080/actuator/health`
 - 흔한 실수 (실제로 겪음): Windows는 `localhost`를 **IPv6(::1)로 먼저** 찾음. 포트를 `127.0.0.1`에만 열면 접속마다 0.2초(curl)~2초(Python) 지연 → `[::1]:3000:80`도 같이 열어 2ms로. 서버가 느린 줄 알기 쉬운 함정 (`127.0.0.1`로 재 보면 바로 구별됨)
 
+## GitHub Actions로 자동 테스트 (CI, 2026-12-23, Claude)
+
+- **한 줄**: 푸시하거나 PR을 올릴 때마다 GitHub이 깨끗한 리눅스 컴퓨터를 빌려 테스트를 대신 돌려 주는 것. CI = 합칠 때마다 자동으로 확인하기
+- **비유**: 동료가 매번 저장소를 새로 받아 `./gradlew test`를 돌려 보고 초록불·빨간불로 알려 주는 것
+- **왜 여기서**: 내 PC에서만 되는 상태를 걸러 냄. 내 PC에는 `.env`, 켜 둔 DB, 받아 둔 모델이 있지만 CI에는 아무것도 없음. 테스트의 임베딩·LLM이 가짜라 Ollama 없이 돌고, DB·Redis는 Testcontainers가 띄움
+- **기본 문법** (`.github/workflows/ci.yml`):
+  - `on: push / pull_request`: 언제 돌릴지
+  - `jobs:`: 할 일 묶음. 서로 **동시에** 돎
+  - `steps:`: 한 묶음 안의 순서. `uses:`는 남이 만든 단계 쓰기, `run:`은 명령 실행
+  - `strategy.matrix`: 같은 묶음을 값만 바꿔 여러 개로 (여기서는 백엔드 테스트 / 권한 유출 시험)
+- **이 프로젝트의 어디에**: 작업 5개 = 백엔드 테스트 99개, 권한 유출 시험 8개, 화면 린트·테스트·빌드, 문서·평가셋 검사, Docker 이미지 빌드. `LeakTests` 하나가 131초로 가장 느려서 따로 떼어 동시에 돌림 (`-PskipLeakTests`, `backend/build.gradle`)
+- **흔한 실수**: Windows에서 커밋한 `gradlew`는 실행 권한이 없어 리눅스에서 `Permission denied` → `sh ./gradlew`로 실행. 비밀 값을 yml에 직접 적는 것도 금지 (필요하면 저장소 Secrets)
+
+---
+
 ## React (2026-11-24)
 
 - **한 줄**: 화면을 작은 조각(컴포넌트)으로 나누고, 상태(`state`)가 바뀌면 화면을 알아서 다시 그려 주는 UI 라이브러리.

@@ -3,6 +3,7 @@
 </h1>
 
 <p align="center">
+  <a href="https://github.com/Mal-Mi-Jal/ax-doc-assistant/actions/workflows/ci.yml"><img src="https://github.com/Mal-Mi-Jal/ax-doc-assistant/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Java-21-007396?style=flat&logo=openjdk&logoColor=white" alt="Java 21" />
   <img src="https://img.shields.io/badge/Spring%20Boot-4.1-6DB33F?style=flat&logo=springboot&logoColor=white" alt="Spring Boot 4.1" />
   <img src="https://img.shields.io/badge/Spring%20AI-2.0-6DB33F?style=flat&logo=spring&logoColor=white" alt="Spring AI 2.0" />
@@ -135,6 +136,8 @@ cd ../frontend
 npm install && npm run dev            # http://localhost:5173 (VITE_USE_MOCK=true면 서버 없이 가짜 응답)
 npm test                              # 42개
 ```
+
+푸시와 PR마다 GitHub Actions가 백엔드 테스트, 권한 유출 시험, 화면 린트·테스트·빌드, 문서·평가셋 검사, Docker 이미지 빌드를 돌립니다 ([`ci.yml`](.github/workflows/ci.yml)).
 
 | 중요한 테스트 | 확인하는 것 |
 |---|---|
